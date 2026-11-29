@@ -1030,15 +1030,21 @@ var arm64RSPMemoryRef = regexp.MustCompile(`[+-]?[0-9]*\(RSP\)`)
 var arm64RSPBaseAdd = regexp.MustCompile(`^ADD \$([0-9]+), RSP, (R[0-9]+)$`)
 var arm64RSPBaseMove = regexp.MustCompile(`^MOVD RSP, (R[0-9]+)$`)
 
+// arm64PairRegisters returns the registers of a pair load or store, as the
+// compiler wrote them, and the bytes each takes in memory. ldpsw loads 4
+// bytes into each of its 64-bit registers.
 func arm64PairRegisters(line Line) (reg1, reg2 string, elementSize int, ok bool) {
 	fields := strings.Fields(line.Assembly)
-	if len(fields) < 3 || (fields[0] != "stp" && fields[0] != "ldp") {
+	if len(fields) < 3 || (fields[0] != "stp" && fields[0] != "ldp" && fields[0] != "ldpsw") {
 		return "", "", 0, false
 	}
 
 	reg1 = strings.TrimSuffix(fields[1], ",")
 	reg2 = strings.TrimSuffix(fields[2], ",")
 	_, _, _, elementSize = arm64SavedRegMove(reg1)
+	if fields[0] == "ldpsw" {
+		elementSize = 4
+	}
 	return reg1, reg2, elementSize, true
 }
 
@@ -1087,16 +1093,21 @@ func arm64SplitContinuationComment(line Line) string {
 }
 
 func splitArm64StackPair(line Line, offset int) []Line {
-	reg1, reg2, _, ok := arm64PairRegisters(line)
+	reg1, reg2, elementSize, ok := arm64PairRegisters(line)
 	if !ok {
 		return []Line{line}
 	}
 
 	regs := []string{reg1, reg2}
 	result := make([]Line, 0, len(regs))
-	isLoad := strings.HasPrefix(strings.TrimSpace(line.Assembly), "ldp")
+	assembly := strings.TrimSpace(line.Assembly)
+	isLoad := strings.HasPrefix(assembly, "ldp")
 	for i, reg := range regs {
 		goReg, store, load, size := arm64SavedRegMove(reg)
+		if strings.HasPrefix(assembly, "ldpsw") {
+			// ldrsw, which is what MOVW is as a load
+			load, size = "MOVW", elementSize
+		}
 		instruction := fmt.Sprintf("%s %s, %d(RSP)", store, goReg, offset)
 		if isLoad {
 			instruction = fmt.Sprintf("%s %d(RSP), %s", load, offset, goReg)
@@ -1147,9 +1158,16 @@ func shiftArm64CStackRef(line Line, bias int) []Line {
 	}
 
 	if foundStackRef {
-		_, _, elementSize, pair := arm64PairRegisters(line)
+		reg1, reg2, elementSize, pair := arm64PairRegisters(line)
 		if pair && !arm64PairOffsetEncodable(shiftedOffset, elementSize) {
 			return splitArm64StackPair(line, shiftedOffset)
+		}
+		if pair && strings.HasPrefix(line.Disassembled, "LDPSW ") {
+			// The decoder lists the registers of LDPSW in reverse and without
+			// the parentheses that cmd/asm wants around a pair.
+			goReg1, _, _, _ := arm64SavedRegMove(reg1)
+			goReg2, _, _, _ := arm64SavedRegMove(reg2)
+			line.Disassembled = fmt.Sprintf("LDPSW %d(RSP), (%s, %s)", shiftedOffset, goReg1, goReg2)
 		}
 	}
 	return []Line{line}
@@ -1163,6 +1181,10 @@ func shiftArm64CStackRefs(lines []Line, bias int) []Line {
 	return shifted
 }
 
+// arm64SavedRegMove returns the Go register and the moves that store and
+// load a register of a split pair, with the bytes they move. The load of a
+// 32-bit register is MOVWU: ldp w8, w9 clears the upper halves of x8 and x9,
+// and cmd/asm's MOVW load is ldrsw, which fills them with the sign.
 func arm64SavedRegMove(reg string) (goReg, store, load string, size int) {
 	reg = strings.ToLower(reg)
 	if reg == "xzr" {
@@ -1179,7 +1201,7 @@ func arm64SavedRegMove(reg string) (goReg, store, load string, size int) {
 	case 's':
 		return "F" + reg[1:], "FMOVS", "FMOVS", 4
 	case 'w':
-		return "R" + reg[1:], "MOVW", "MOVW", 4
+		return "R" + reg[1:], "MOVW", "MOVWU", 4
 	default:
 		return "R" + reg[1:], "MOVD", "MOVD", 8
 	}
