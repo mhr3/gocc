@@ -3,12 +3,17 @@ package asm
 import (
 	"debug/elf"
 	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/arch/arm64/arm64asm"
 )
@@ -1428,14 +1433,10 @@ type arm64Instruction struct {
 	plan9 string // empty when arm64asm cannot decode the instruction
 }
 
-func assembleArm64Corpus(t *testing.T, dir string) []arm64Instruction {
+// clangArm64 assembles GNU-syntax instructions, one per line, and returns
+// the word of each.
+func clangArm64(t *testing.T, dir string, lines []string) [][]byte {
 	t.Helper()
-	var lines []string
-	for _, l := range strings.Split(arm64RoundTripCorpus, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
 	asmPath := filepath.Join(dir, "corpus.s")
 	objPath := filepath.Join(dir, "corpus.o")
 	require.NoError(t, os.WriteFile(asmPath, []byte(".text\n"+strings.Join(lines, "\n")+"\n"), 0o644))
@@ -1450,10 +1451,25 @@ func assembleArm64Corpus(t *testing.T, dir string) []arm64Instruction {
 	require.NoError(t, err)
 	require.Len(t, text, 4*len(lines), "every AArch64 instruction is one word")
 
+	words := make([][]byte, len(lines))
+	for i := range lines {
+		words[i] = text[4*i : 4*i+4]
+	}
+	return words
+}
+
+func assembleArm64Corpus(t *testing.T, dir string) []arm64Instruction {
+	t.Helper()
+	var lines []string
+	for _, l := range strings.Split(arm64RoundTripCorpus, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+
 	var insts []arm64Instruction
-	for i, l := range lines {
-		code := text[4*i : 4*i+4]
-		inst := arm64Instruction{gnu: l, code: code}
+	for i, code := range clangArm64(t, dir, lines) {
+		inst := arm64Instruction{gnu: lines[i], code: code}
 		if decoded, err := arm64asm.Decode(code); err == nil {
 			inst.plan9 = arm64asm.GoSyntax(decoded, 0, nil, nil)
 		}
@@ -1511,6 +1527,133 @@ func TestArm64AllowlistRoundTrips(t *testing.T) {
 	}
 	t.Logf("%d instructions: %d not decodable by arm64asm, %d kept as bytes although cmd/asm would reassemble them",
 		len(insts), undecodable, keptButFine)
+}
+
+// arm64StackCorpus has the ways compiler output refers to its frame: loads
+// and stores of every register class, alone and in pairs, and the address of
+// a slot.
+var arm64StackCorpus = []string{
+	"ldr x0, [sp]", "ldr x0, [sp, #8]", "ldr w0, [sp, #4]", "ldrsw x0, [sp, #4]",
+	"ldrb w0, [sp, #1]", "ldrh w0, [sp, #2]", "ldrsb x0, [sp, #1]", "ldrsh x0, [sp, #2]",
+	"str x0, [sp, #8]", "str w0, [sp, #4]", "strb w0, [sp, #1]", "strh w0, [sp, #2]",
+	"str xzr, [sp]", "str wzr, [sp, #4]",
+	"ldr s0, [sp, #4]", "ldr d0, [sp, #8]", "ldr q0, [sp, #16]",
+	"str s0, [sp, #4]", "str d0, [sp, #8]", "str q0, [sp, #16]",
+	"ldp x0, x1, [sp]", "ldp x0, x1, [sp, #16]", "ldp w0, w1, [sp, #8]", "ldpsw x0, x1, [sp, #8]",
+	"ldp s0, s1, [sp, #8]", "ldp d0, d1, [sp, #16]", "ldp q0, q1, [sp, #32]",
+	"stp x0, x1, [sp, #16]", "stp w0, w1, [sp, #8]", "stp s0, s1, [sp, #8]", "stp d0, d1, [sp, #16]",
+	"stp q0, q1, [sp, #32]", "stp xzr, xzr, [sp, #16]", "stp wzr, wzr, [sp, #8]",
+	"add x0, sp, #16", "mov x0, sp",
+}
+
+var (
+	arm64StackOperand = regexp.MustCompile(`^(\w+) (.*), \[sp(?:, #(\d+))?\]$`)
+	arm64StackAddress = regexp.MustCompile(`^(?:add (x\d+), sp, #(\d+)|mov (x\d+), sp)$`)
+)
+
+// arm64MovedStackOperand returns the instructions, in GNU syntax, that do
+// what gnu does once its slot is bias bytes further up: the same instruction
+// at the new offset or, for a pair whose offset does not fit any more, a
+// load or a store for each of its registers.
+func arm64MovedStackOperand(t *testing.T, gnu string, bias int) []string {
+	t.Helper()
+	if m := arm64StackAddress.FindStringSubmatch(gnu); m != nil {
+		offset, _ := strconv.Atoi(m[2])
+		return []string{fmt.Sprintf("add %s%s, sp, #%d", m[1], m[3], offset+bias)}
+	}
+	m := arm64StackOperand.FindStringSubmatch(gnu)
+	require.NotNil(t, m, "%q is not a stack operand", gnu)
+	mnemonic, regs := m[1], strings.Split(m[2], ", ")
+	offset, _ := strconv.Atoi(m[3])
+	offset += bias
+	if len(regs) == 1 {
+		return []string{fmt.Sprintf("%s %s, [sp, #%d]", mnemonic, regs[0], offset)}
+	}
+
+	size := map[byte]int{'w': 4, 's': 4, 'x': 8, 'd': 8, 'q': 16}[regs[0][0]]
+	if mnemonic == "ldpsw" {
+		size = 4
+	}
+	if offset%size == 0 && offset <= 63*size {
+		return []string{fmt.Sprintf("%s %s, %s, [sp, #%d]", mnemonic, regs[0], regs[1], offset)}
+	}
+	single := map[string]string{"ldp": "ldr", "stp": "str", "ldpsw": "ldrsw"}[mnemonic]
+	return []string{
+		fmt.Sprintf("%s %s, [sp, #%d]", single, regs[0], offset),
+		fmt.Sprintf("%s %s, [sp, #%d]", single, regs[1], offset+size),
+	}
+}
+
+// TestArm64StackOperandsRoundTrip moves the stack operand of every
+// instruction of arm64StackCorpus the way gocc does for the frame of a root
+// and for the slots of a helper, and requires what gocc writes for it to be
+// what clang assembles for the instruction at the new offset.
+//
+// A pair of 32-bit registers whose offset did not fit any more was loaded
+// with MOVW, which cmd/asm assembles as ldrsw: the registers got the sign
+// in their upper halves, where ldp leaves zeros.
+func TestArm64StackOperandsRoundTrip(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang not installed")
+	}
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	require.NoError(t, err)
+	goroot := strings.TrimSpace(string(out))
+	dir := t.TempDir()
+
+	// 16 is what every root adds. The others take the pairs of 4-byte and
+	// then of all registers out of the range of their offset.
+	biases := []int{16, 272, 1024}
+
+	type movedOperand struct {
+		gnu, plan9 string
+		code       []byte
+		bias       int
+		want       []string
+	}
+	var cases []movedOperand
+	var wantLines []string
+	for i, code := range clangArm64(t, dir, arm64StackCorpus) {
+		decoded, err := arm64asm.Decode(code)
+		require.NoError(t, err, "%q", arm64StackCorpus[i])
+		for _, bias := range biases {
+			c := movedOperand{gnu: arm64StackCorpus[i], plan9: arm64asm.GoSyntax(decoded, 0, nil, nil), code: code, bias: bias}
+			c.want = arm64MovedStackOperand(t, c.gnu, bias)
+			wantLines = append(wantLines, c.want...)
+			cases = append(cases, c)
+		}
+	}
+	wantCode := clangArm64(t, dir, wantLines)
+
+	for _, c := range cases {
+		want := wantCode[:len(c.want)]
+		wantCode = wantCode[len(c.want):]
+		t.Run(fmt.Sprintf("%s, moved by %d", c.gnu, c.bias), func(t *testing.T) {
+			// the compiler separates the mnemonic with a tab
+			line := Line{Assembly: strings.Replace(c.gnu, " ", "\t", 1), Disassembled: c.plan9, Binary: hexBytes(c.code)}
+			shifted := shiftArm64CStackRef(line, c.bias)
+
+			var written []string
+			for _, line := range shifted {
+				written = append(written, line.Disassembled)
+			}
+			require.Len(t, shifted, len(c.want), "%q became %q, want %q", c.plan9, written, c.want)
+
+			for i, line := range shifted {
+				var code []byte
+				if len(line.Binary) > 0 {
+					code, err = hex.DecodeString(strings.Join(line.Binary, ""))
+					require.NoError(t, err)
+				} else {
+					code, err = goAssemble(t, dir, goroot, "arm64", line.Disassembled)
+					require.NoError(t, err, "cmd/asm rejects %q", line.Disassembled)
+				}
+				require.GreaterOrEqual(t, len(code), 4)
+				assert.True(t, sameArm64Instruction(want[i], code[:4]), "%q assembles to %08x, want %08x (%s)",
+					line.Disassembled, binary.LittleEndian.Uint32(code), binary.LittleEndian.Uint32(want[i]), c.want[i])
+			}
+		})
+	}
 }
 
 // sameArm64Instruction accepts byte-identical output or, for register
