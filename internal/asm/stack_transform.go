@@ -1611,24 +1611,6 @@ func shiftAmd64CStackRef(line Line, bias int) Line {
 		case strings.Contains(line.Assembly, "word ptr"):
 			rewritten = "MOVWQSX" + strings.TrimPrefix(rewritten, "MOVSX")
 		}
-	} else if strings.HasPrefix(rewritten, "CMOV") {
-		// GNU/LLVM spell conditional moves without an operand-size suffix;
-		// cmd/asm requires it before the condition code (CMOVQNE, etc.).
-		space := strings.IndexByte(rewritten, ' ')
-		if space > len("CMOV") {
-			suffix := ""
-			switch {
-			case strings.Contains(line.Assembly, "qword ptr"):
-				suffix = "Q"
-			case strings.Contains(line.Assembly, "dword ptr"):
-				suffix = "L"
-			case strings.Contains(line.Assembly, "word ptr"):
-				suffix = "W"
-			}
-			if suffix != "" {
-				rewritten = "CMOV" + suffix + rewritten[len("CMOV"):]
-			}
-		}
 	}
 	if rewritten != line.Disassembled {
 		line.Disassembled = rewritten
