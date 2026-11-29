@@ -8,7 +8,7 @@ require (
 	github.com/klauspost/asmfmt v1.3.2
 	github.com/spf13/cobra v1.7.0
 	github.com/stretchr/testify v1.8.3
-	golang.org/x/arch v0.33.1-0.20261110220802-3ddaabbc3b12
+	golang.org/x/arch v0.33.1-0.20261125042448-08f54687881f
 	golang.org/x/sys v0.19.1-0.20240503164519-77580903240c
 	modernc.org/cc/v4 v4.19.3
 )

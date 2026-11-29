@@ -13,7 +13,7 @@ import (
 // else round-trips through cmd/asm to the same instruction.
 //
 // The list was established with Go 1.27 (cmd/asm) and golang.org/x/arch at
-// 3ddaabb; cmd/asm's mnemonic set changes between releases (it accepts
+// 08f5468; cmd/asm's mnemonic set changes between releases (it accepts
 // SETNE but not SETE, for instance), so TestAmd64DenylistRoundTrips checks
 // both halves of the split against the assembler of the Go toolchain that
 // builds gocc, which is what will assemble the generated code.
@@ -52,7 +52,6 @@ var amd64UnassemblablePrefixes = []string{
 	// the Intel condition names (SETNE, SETA); deny the family rather than
 	// depend on which aliases exist in a given Go release.
 	"SET",
-	"CMOV", // CMOVE -> CMOVQEQ, needs an operand-size infix
 	"LOCK", // GoSyntax prints "LOCK XADDQ ..." on one line; cmd/asm wants "LOCK; XADDQ ..."
 	"REP",  // same, and the string instructions below it are unassemblable anyway
 }
@@ -82,10 +81,6 @@ func amd64TrustDecoder(line Line) bool {
 	case strings.HasPrefix(mnemonic, "IMUL") && strings.Count(operands, ",") == 2:
 		// Three-operand immediate form is IMUL3Q in cmd/asm.
 		return false
-	case mnemonic == "MOVD" && (strings.Contains(line.Assembly, "xmm") || strings.Contains(line.Assembly, "ymm")):
-		// GoSyntax prints MOVD for both movd (32-bit, MOVL in cmd/asm) and
-		// movq (64-bit) GPR<->XMM moves; cmd/asm's MOVD is the 64-bit one.
-		return false
 	}
 	return true
 }
@@ -103,12 +98,12 @@ func removeBinaryInstructionsAmd64(_ *config.Arch, function Function) Function {
 // arm64AssemblableMnemonics lists Plan 9 mnemonics produced by arm64asm's
 // GoSyntax that cmd/asm reassembles to the same encoding, for the operand
 // shapes compiler output uses. Unlike amd64 this is an allowlist: cmd/asm
-// covers a fraction of NEON, arm64asm decodes no SVE at all, and GoSyntax
+// covers a fraction of NEON, SVE is not listed at all, and GoSyntax
 // spells several scalar/element/immediate forms identically to vector forms
 // that cmd/asm cannot encode. Everything else is emitted as raw bytes with
 // the decoded instruction in a comment.
 //
-// Established with Go 1.27 (cmd/asm) and golang.org/x/arch at 3ddaabb;
+// Established with Go 1.27 (cmd/asm) and golang.org/x/arch at 08f5468;
 // TestArm64AllowlistRoundTrips checks it against the toolchain building gocc.
 var arm64AssemblableMnemonics = map[string]bool{
 	// integer
@@ -129,8 +124,8 @@ var arm64AssemblableMnemonics = map[string]bool{
 	"CSEL": true, "CSELW": true, "CSINC": true, "CSINCW": true, "CSINV": true, "CSINVW": true, "CSNEG": true, "CSNEGW": true,
 	"CSET": true, "CSETW": true, "CSETM": true, "CSETMW": true, "CINC": true, "CINCW": true, "CINV": true, "CINVW": true,
 	"CNEG": true, "CNEGW": true,
-	// MOVZ/MOVN decode as MOVD/MOVW with an immediate. Register MOVW is not
-	// safe (see arm64TrustDecoder).
+	// MOVZ/MOVN decode as MOVD/MOVW with an immediate. The register move
+	// mov w0, w1 decodes as MOVWU, which is listed with the loads.
 	"MOVD": true, "MOVW": true, "MOVK": true, "MOVKW": true,
 	// loads and stores (fixed-offset, pre/post-indexed and register-offset forms)
 	"MOVB": true, "MOVB.P": true, "MOVB.W": true, "MOVBU": true, "MOVBU.P": true, "MOVBU.W": true,
@@ -201,11 +196,6 @@ func arm64TrustDecoder(line Line) bool {
 		return false
 	}
 	switch {
-	case mnemonic == "MOVW" && !strings.HasPrefix(operands, "$"):
-		// C's mov w0, w1 zero-extends into x0; cmd/asm's MOVW is a
-		// sign-extending move (sxtw). Clang relies on the zero extension,
-		// so register MOVW must keep its encoding.
-		return false
 	case strings.HasPrefix(mnemonic, "V") && arm64ElementOperand.MatchString(operands):
 		// Element sources (fmla v0.4s, v1.4s, v2.s[1]) have no Plan 9 form
 		// for arithmetic; VMOV/VDUP element moves do work.

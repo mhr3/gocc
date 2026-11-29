@@ -340,26 +340,26 @@ TEXT ·test_fn_layout_bytes_stringInternal(SB), NOSPLIT|NOFRAME, $0-64
 	JMP ·Test_fn_layout_bytes(SB)
 
 TEXT ·Test_fn_scale_bytes(SB), NOSPLIT, $0-52
-	MOVQ  dst_base+0(FP), DI
-	MOVQ  dst_len+8(FP), SI
-	MOVQ  src_base+24(FP), DX
-	MOVQ  src_len+32(FP), CX
-	MOVSS factor+48(FP), X0
-	NOP                       // (skipped)                            // push	rbp
-	NOP                       // (skipped)                            // mov	rbp, rsp
-	NOP                       // (skipped)                            // and	rsp, -8
-	CMPQ  CX, SI              // <--                                  // cmp	rcx, rsi
-	LONG  $0xf14c0f48         // CMOVL CX, SI                         // cmovl	rsi, rcx
-	TESTQ SI, SI              // <--                                  // test	rsi, rsi
-	JLE   LBB13_13            // <--                                  // jle	.LBB13_13
-	CMPQ  SI, $0x8            // <--                                  // cmp	rsi, 8
-	JB    LBB13_2             // <--                                  // jb	.LBB13_2
-	LEAQ  0(DX)(SI*1), AX     // <--                                  // lea	rax, [rdx + rsi]
-	CMPQ  AX, DI              // <--                                  // cmp	rax, rdi
-	JBE   LBB13_6             // <--                                  // jbe	.LBB13_6
-	LEAQ  0(DI)(SI*4), AX     // <--                                  // lea	rax, [rdi + 4*rsi]
-	CMPQ  AX, DX              // <--                                  // cmp	rax, rdx
-	JBE   LBB13_6             // <--                                  // jbe	.LBB13_6
+	MOVQ    dst_base+0(FP), DI
+	MOVQ    dst_len+8(FP), SI
+	MOVQ    src_base+24(FP), DX
+	MOVQ    src_len+32(FP), CX
+	MOVSS   factor+48(FP), X0
+	NOP                         // (skipped)                            // push	rbp
+	NOP                         // (skipped)                            // mov	rbp, rsp
+	NOP                         // (skipped)                            // and	rsp, -8
+	CMPQ    CX, SI              // <--                                  // cmp	rcx, rsi
+	CMOVQLT CX, SI              // <--                                  // cmovl	rsi, rcx
+	TESTQ   SI, SI              // <--                                  // test	rsi, rsi
+	JLE     LBB13_13            // <--                                  // jle	.LBB13_13
+	CMPQ    SI, $0x8            // <--                                  // cmp	rsi, 8
+	JB      LBB13_2             // <--                                  // jb	.LBB13_2
+	LEAQ    0(DX)(SI*1), AX     // <--                                  // lea	rax, [rdx + rsi]
+	CMPQ    AX, DI              // <--                                  // cmp	rax, rdi
+	JBE     LBB13_6             // <--                                  // jbe	.LBB13_6
+	LEAQ    0(DI)(SI*4), AX     // <--                                  // lea	rax, [rdi + 4*rsi]
+	CMPQ    AX, DX              // <--                                  // cmp	rax, rdx
+	JBE     LBB13_6             // <--                                  // jbe	.LBB13_6
 
 LBB13_2:
 	XORL AX, AX // <--                                  // xor	eax, eax
@@ -421,23 +421,23 @@ LBB13_6:
 	PXOR   X2, X2       // <--                                  // pxor	xmm2, xmm2
 
 LBB13_7:
-	LONG      $0x1c6e0f66; BYTE $0x0a   // MOVD 0(DX)(CX*1), X3                 // movd	xmm3, dword ptr [rdx + rcx]
-	LONG      $0x646e0f66; WORD $0x040a // MOVD 0x4(DX)(CX*1), X4               // movd	xmm4, dword ptr [rdx + rcx + 4]
-	PUNPCKLBW X2, X3                    // <--                                  // punpcklbw	xmm3, xmm2
-	LONG      $0xda610f66               // PUNPCKLWD X2, X3                     // punpcklwd	xmm3, xmm2
-	WORD      $0x5b0f; BYTE $0xdb       // CVTDQ2PS X3, X3                      // cvtdq2ps	xmm3, xmm3
-	PUNPCKLBW X2, X4                    // <--                                  // punpcklbw	xmm4, xmm2
-	LONG      $0xe2610f66               // PUNPCKLWD X2, X4                     // punpcklwd	xmm4, xmm2
-	WORD      $0x5b0f; BYTE $0xe4       // CVTDQ2PS X4, X4                      // cvtdq2ps	xmm4, xmm4
-	MULPS     X1, X3                    // <--                                  // mulps	xmm3, xmm1
-	MULPS     X1, X4                    // <--                                  // mulps	xmm4, xmm1
-	MOVUPS    X3, 0(DI)(CX*4)           // <--                                  // movups	xmmword ptr [rdi + 4*rcx], xmm3
-	MOVUPS    X4, 0x10(DI)(CX*4)        // <--                                  // movups	xmmword ptr [rdi + 4*rcx + 16], xmm4
-	ADDQ      $0x8, CX                  // <--                                  // add	rcx, 8
-	CMPQ      AX, CX                    // <--                                  // cmp	rax, rcx
-	JNE       LBB13_7                   // <--                                  // jne	.LBB13_7
-	CMPQ      SI, AX                    // <--                                  // cmp	rsi, rax
-	JNE       LBB13_9                   // <--                                  // jne	.LBB13_9
+	MOVL      0(DX)(CX*1), X3     // <--                                  // movd	xmm3, dword ptr [rdx + rcx]
+	MOVL      0x4(DX)(CX*1), X4   // <--                                  // movd	xmm4, dword ptr [rdx + rcx + 4]
+	PUNPCKLBW X2, X3              // <--                                  // punpcklbw	xmm3, xmm2
+	LONG      $0xda610f66         // PUNPCKLWD X2, X3                     // punpcklwd	xmm3, xmm2
+	WORD      $0x5b0f; BYTE $0xdb // CVTDQ2PS X3, X3                      // cvtdq2ps	xmm3, xmm3
+	PUNPCKLBW X2, X4              // <--                                  // punpcklbw	xmm4, xmm2
+	LONG      $0xe2610f66         // PUNPCKLWD X2, X4                     // punpcklwd	xmm4, xmm2
+	WORD      $0x5b0f; BYTE $0xe4 // CVTDQ2PS X4, X4                      // cvtdq2ps	xmm4, xmm4
+	MULPS     X1, X3              // <--                                  // mulps	xmm3, xmm1
+	MULPS     X1, X4              // <--                                  // mulps	xmm4, xmm1
+	MOVUPS    X3, 0(DI)(CX*4)     // <--                                  // movups	xmmword ptr [rdi + 4*rcx], xmm3
+	MOVUPS    X4, 0x10(DI)(CX*4)  // <--                                  // movups	xmmword ptr [rdi + 4*rcx + 16], xmm4
+	ADDQ      $0x8, CX            // <--                                  // add	rcx, 8
+	CMPQ      AX, CX              // <--                                  // cmp	rax, rcx
+	JNE       LBB13_7             // <--                                  // jne	.LBB13_7
+	CMPQ      SI, AX              // <--                                  // cmp	rsi, rax
+	JNE       LBB13_9             // <--                                  // jne	.LBB13_9
 
 LBB13_13:
 	NOP // (skipped)                            // mov	rsp, rbp
