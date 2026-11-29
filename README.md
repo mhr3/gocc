@@ -20,7 +20,8 @@ with the decoded instruction in a comment; the list is verified against the real
 - Auto-detects the appropriate version of `clang` and `objdump` to use.
 - Supports cross-compilation.
 - Annotated C functions will have their Go stubs auto-generated.
-- Compiler-emitted helper functions are supported with `--with-internal-functions`.
+- Compiler-emitted helper functions are supported with `--with-internal-functions`
+  (experimental).
 - Automatically formats go assembly using `asmfmt`.
 
 ## Annotating C functions
@@ -169,14 +170,10 @@ This tool does not support most of the C features, it's not a replacement for C/
 - Only supports C code that can be compiled by `clang`.
 - Does not support C++ code or templates for now.
 - Calls to external C libraries are not supported. Internal helper calls (including
-  tail calls) require `--with-internal-functions`; recursive helpers and helpers
-  reachable from multiple exported functions are rejected, as are helpers that
-  take arguments on the stack (more than 8 integer arguments on arm64, 6 on amd64).
-  A helper keeps its own name in profiles and tracebacks. Its locals are in the
-  frame of the exported function; below that frame it only needs room for return
-  addresses: 8 bytes per call on amd64, a 32-byte frame per helper that itself
-  makes calls on arm64. That room has no stack check of its own, so the Go linker
-  refuses a chain of calls that needs more than its nosplit limit (792 bytes).
+  tail calls) require `--with-internal-functions`, which is experimental; recursive
+  helpers and helpers reachable from multiple exported functions are rejected, as
+  are helpers that take arguments on the stack (more than 8 integer arguments on
+  arm64, 6 on amd64).
 - No dynamic stack allocation: VLAs and `alloca` are rejected. Go only keeps the
   amd64 stack 8-byte aligned; aligned vector moves to and from the stack are
   rewritten to unaligned ones. A function whose code still depends on the
