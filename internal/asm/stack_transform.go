@@ -691,6 +691,66 @@ func stackOpTouches(op *StackOp, reg string) bool {
 	return op.Reg == reg || op.Reg2 == reg
 }
 
+// arm64EntryPrefix returns how many of the first lines can be reached only
+// from the lines before them: the entry of the function up to its first
+// return, unconditional branch, or label that a later line branches back
+// to. An indirect branch may go to any label.
+//
+// What a line of the prefix finds in a register that no earlier line names
+// is what the caller left there.
+func arm64EntryPrefix(lines []Line) int {
+	labelAt := make(map[string]int)
+	for i, line := range lines {
+		for _, label := range line.Labels {
+			labelAt[strings.TrimPrefix(label, ".")] = i
+		}
+	}
+	branchedBackTo := make(map[int]bool)
+	indirect := false
+	for i, line := range lines {
+		fields := strings.Fields(line.Assembly)
+		if len(fields) == 0 {
+			continue
+		}
+		if fields[0] == "br" {
+			indirect = true
+		}
+		if at, ok := labelAt[strings.TrimPrefix(fields[len(fields)-1], ".")]; ok && at <= i {
+			branchedBackTo[at] = true
+		}
+	}
+	for i, line := range lines {
+		if len(line.Labels) > 0 && (indirect || branchedBackTo[i]) {
+			return i
+		}
+		if fields := strings.Fields(line.Assembly); len(fields) > 0 {
+			switch fields[0] {
+			case "b", "br", "ret":
+				return i + 1
+			}
+		}
+	}
+	return len(lines)
+}
+
+// arm64RegisterMentioned reports whether the compiler's text of any line
+// names the register, under any of its names: w19 for x19, and for d8 its
+// views from a byte to the whole vector, v8 and z8 included.
+func arm64RegisterMentioned(lines []Line, reg string) bool {
+	reg = strings.ToLower(reg)
+	names := "bhsdqvz"
+	if reg[0] == 'x' || reg[0] == 'w' {
+		names = "xw"
+	}
+	ref := regexp.MustCompile(`\b[` + names + `]` + strings.TrimLeft(reg, names) + `\b`)
+	for _, line := range lines {
+		if ref.MatchString(line.Assembly) {
+			return true
+		}
+	}
+	return false
+}
+
 // analyzeStackLayout performs the first pass analysis to build StackLayout
 func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSaved bool) (*StackLayout, error) {
 	layout := &StackLayout{
@@ -734,19 +794,39 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 	// A fixed-offset ARM64 store is only a removable C-ABI register save when
 	// the function also restores the same register(s) from the same slot.  A
 	// store by itself may be ordinary program data (including stack zeroing).
+	//
+	// So may one with a reload: the compiler spills a value it keeps in a
+	// callee-saved register like any other, and loads it back into the same
+	// register. A save is the store of what the caller left in the register,
+	// which it is if nothing has touched the register by then.
 	spillKeys := make(map[string]bool)
 	reloadKeys := make(map[string]bool)
+	dataKeys := make(map[string]bool)
+	entry := 0
+	if archInfo.Name() == "arm64" {
+		entry = arm64EntryPrefix(lines)
+	}
 	for _, op := range ops {
 		switch op.Kind {
 		case StackOpSpill:
 			if stackOpCalleeSaved(archInfo, op) {
-				spillKeys[stackSlotKey(op)] = true
+				key := stackSlotKey(op)
+				spillKeys[key] = true
+				before := lines[:op.LineIndex]
+				if op.LineIndex >= entry || arm64RegisterMentioned(before, op.Reg) ||
+					(op.Reg2 != "" && arm64RegisterMentioned(before, op.Reg2)) {
+					dataKeys[key] = true
+				}
 			}
 		case StackOpReload:
 			if stackOpCalleeSaved(archInfo, op) {
 				reloadKeys[stackSlotKey(op)] = true
 			}
 		}
+	}
+	saveSlot := func(op *StackOp) bool {
+		key := stackSlotKey(op)
+		return spillKeys[key] && reloadKeys[key] && !dataKeys[key]
 	}
 
 	// Analyze the operations. Track where the compiler copies SP into a
@@ -814,7 +894,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			}
 
 		case StackOpSpill:
-			if spillKeys[stackSlotKey(op)] && reloadKeys[stackSlotKey(op)] && removableSave(op) {
+			if saveSlot(op) && removableSave(op) {
 				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
 					Reg:           op.Reg,
 					IsCalleeSaved: true,
@@ -829,7 +909,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			}
 
 		case StackOpReload:
-			if spillKeys[stackSlotKey(op)] && reloadKeys[stackSlotKey(op)] && removableSave(op) {
+			if saveSlot(op) && removableSave(op) {
 				layout.NopIndices[op.LineIndex] = true
 			}
 

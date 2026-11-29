@@ -1701,3 +1701,119 @@ func TestAmd64StackAlignments(t *testing.T) {
 		})
 	}
 }
+
+// A store of a callee-saved register is its save for the caller, which Go
+// does not need, only while the register still has what the caller left in
+// it. After that it is a value of the program that the compiler put aside,
+// and the load that looks like the restoring of the register brings it back.
+func TestArm64SpillOfACalleeSavedRegisterIsNotItsSave(t *testing.T) {
+	type spillLine struct {
+		asm     string
+		word    uint32
+		label   string
+		dropped bool
+	}
+	for _, tc := range []struct {
+		name  string
+		lines []spillLine
+	}{
+		{name: "a save", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "stp x20, x19, [sp, #32]", word: 0xa9024ff4, dropped: true},
+			{asm: "mov x19, x0", word: 0xaa0003f3},
+			{asm: "mov x20, x1", word: 0xaa0103f4},
+			{asm: "add x0, x19, x20", word: 0x8b140260},
+			{asm: "ldp x20, x19, [sp, #32]", word: 0xa9424ff4, dropped: true},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+		{name: "a save behind an early return", lines: []spillLine{
+			{asm: "cbz x0, .Lout", word: 0xb40000e0},
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "str x19, [sp, #40]", word: 0xf90017f3, dropped: true},
+			{asm: "mov x19, x0", word: 0xaa0003f3},
+			{asm: "add x0, x19, x19", word: 0x8b130260},
+			{asm: "ldr x19, [sp, #40]", word: 0xf94017f3, dropped: true},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0, label: "Lout"},
+		}},
+		{name: "a value stored and loaded back", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "stp x20, x19, [sp, #32]", word: 0xa9024ff4, dropped: true},
+			{asm: "mov x19, x0", word: 0xaa0003f3},
+			{asm: "mov x20, x1", word: 0xaa0103f4},
+			{asm: "stp x20, x19, [sp, #16]", word: 0xa9014ff4},
+			{asm: "mov x19, x2", word: 0xaa0203f3},
+			{asm: "mov x20, x3", word: 0xaa0303f4},
+			{asm: "add x0, x19, x20", word: 0x8b140260},
+			{asm: "ldp x20, x19, [sp, #16]", word: 0xa9414ff4},
+			{asm: "add x0, x0, x19", word: 0x8b130000},
+			{asm: "add x0, x0, x20", word: 0x8b140000},
+			{asm: "ldp x20, x19, [sp, #32]", word: 0xa9424ff4, dropped: true},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+		{name: "a value under the 32-bit name of the register", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "mov w19, w0", word: 0x2a0003f3},
+			{asm: "str x19, [sp, #24]", word: 0xf9000ff3},
+			{asm: "mov x19, x1", word: 0xaa0103f3},
+			{asm: "add x0, x19, x1", word: 0x8b010260},
+			{asm: "ldr x19, [sp, #24]", word: 0xf9400ff3},
+			{asm: "add x0, x0, x19", word: 0x8b130000},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+		{name: "a store inside a loop", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "str x19, [sp, #24]", word: 0xf9000ff3, label: "Lloop"},
+			{asm: "add x19, x0, x1", word: 0x8b010013},
+			{asm: "ldr x19, [sp, #24]", word: 0xf9400ff3},
+			{asm: "subs x0, x0, #1", word: 0xf1000400},
+			{asm: "b.ne .Lloop", word: 0x54ffff81},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+		{name: "a store after a jump", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "b .Lstart", word: 0x14000006},
+			{asm: "str x19, [sp, #24]", word: 0xf9000ff3, label: "Lback"},
+			{asm: "mov x0, x19", word: 0xaa1303e0},
+			{asm: "ldr x19, [sp, #24]", word: 0xf9400ff3},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+			{asm: "mov x19, x0", word: 0xaa0003f3, label: "Lstart"},
+			{asm: "b .Lback", word: 0x17fffffa},
+		}},
+		{name: "the low half of a vector register", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "movi v8.16b, #1", word: 0x4f00e428},
+			{asm: "str d8, [sp, #8]", word: 0xfd0007e8},
+			{asm: "movi v8.16b, #2", word: 0x4f00e448},
+			{asm: "ldr d8, [sp, #8]", word: 0xfd4007e8},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var lines []Line
+			for _, l := range tc.lines {
+				// the compiler separates the mnemonic with a tab
+				line := Line{Assembly: strings.Replace(l.asm, " ", "\t", 1), Binary: wordToLineBinary(l.word)}
+				if l.label != "" {
+					line.Labels = []string{l.label}
+				}
+				lines = append(lines, line)
+			}
+			layout, err := analyzeStackLayout(newArm64StackInfo(), lines, false)
+			require.NoError(t, err)
+
+			for i, l := range tc.lines {
+				if !strings.Contains(l.asm, "[sp") {
+					continue
+				}
+				assert.Equal(t, l.dropped, layout.NopIndices[i], "%q left out", l.asm)
+			}
+		})
+	}
+}

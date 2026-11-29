@@ -7,6 +7,7 @@
 // Compiler options    : [none]
 
 #include "textflag.h"
+#include "funcdata.h"
 
 TEXT ·Test_fn_4818_0(SB), NOSPLIT, $0-32
 	MOVW a+0(FP), R0
@@ -596,3 +597,1169 @@ TEXT ·Test_fn_omit_cap_three(SB), NOSPLIT, $0-80
 	NOP                           // (skipped)                            // ldp	x29, x30, [sp], #16
 	MOVD   R0, ret+72(FP)         // <--
 	RET                           // <--                                  // ret
+
+TEXT ·Test_fn_pressure(SB), 0, $448-40
+	NO_LOCAL_POINTERS
+	MOVD p_base+0(FP), R0
+	MOVD p_len+8(FP), R1
+	MOVD p_cap+16(FP), R2
+	MOVD seed+24(FP), R3
+	STP  (R29, R30), 368(RSP) // <--                                  // stp	x29, x30, [sp, #-80]!
+	ADD  $16, RSP, R9         // <--                                  // sub	x9, sp, #352
+	NOP                       // (skipped)                            // stp	x26, x25, [sp, #16]
+	NOP                       // (skipped)                            // stp	x24, x23, [sp, #32]
+	NOP                       // (skipped)                            // mov	x29, sp
+	NOP                       // (skipped)                            // stp	x22, x21, [sp, #48]
+	NOP                       // (skipped)                            // stp	x20, x19, [sp, #64]
+	NOP                       // (skipped)                            // and	sp, x9, #0xfffffffffffffff8
+	LSL  $1, R1, R8           // <--                                  // lsl	x8, x1, #1
+	ADD  R3<<1, R3, R9        // <--                                  // add	x9, x3, x3, lsl #1
+	ADD  R1, R8, R11          // <--                                  // add	x11, x8, x1
+	ADD  R3<<2, R3, R10       // <--                                  // add	x10, x3, x3, lsl #2
+	ADD  R1, R9, R16          // <--                                  // add	x16, x9, x1
+	LSL  $3, R3, R9           // <--                                  // lsl	x9, x3, #3
+	SUB  R3, R11, R11         // <--                                  // sub	x11, x11, x3
+	ADD  R8, R10, R4          // <--                                  // add	x4, x10, x8
+	ADD  R9, R11, R22         // <--                                  // add	x22, x11, x9
+	ADD  R3, R9, R8           // <--                                  // add	x8, x9, x3
+	LSL  $2, R1, R9           // <--                                  // lsl	x9, x1, #2
+	MOVW $11, R10             // <--                                  // mov	w10, #11
+	ADD  R9, R8, R2           // <--                                  // add	x2, x8, x9
+	MOVW $6, R8               // <--                                  // mov	w8, #6
+	ADD  R1, R9, R9           // <--                                  // add	x9, x9, x1
+	MOVW $13, R11             // <--                                  // mov	w11, #13
+	MUL  R8, R1, R8           // <--                                  // mul	x8, x1, x8
+	LSL  $4, R3, R12          // <--                                  // lsl	x12, x3, #4
+	MADD R10, R9, R3, R20     // <--                                  // madd	x20, x3, x10, x9
+	LSL  $3, R1, R9           // <--                                  // lsl	x9, x1, #3
+	MADD R11, R8, R3, R7      // <--                                  // madd	x7, x3, x11, x8
+	SUB  R1, R9, R8           // <--                                  // sub	x8, x9, x1
+	SUB  R3, R8, R8           // <--                                  // sub	x8, x8, x3
+	MOVD R1, R30              // <--                                  // mov	x30, x1
+	ADD  R12, R8, R5          // <--                                  // add	x5, x8, x12
+	MOVW $10, R8              // <--                                  // mov	w8, #10
+	MOVW $21, R15             // <--                                  // mov	w15, #21
+	MOVW $19, R1              // <--                                  // mov	w1, #19
+	MUL  R8, R30, R8          // <--                                  // mul	x8, x30, x8
+	ADD  R30, R9, R14         // <--                                  // add	x14, x9, x30
+	MADD R1, R14, R3, R25     // <--                                  // madd	x25, x3, x1, x14
+	MOVW $23, R14             // <--                                  // mov	w14, #23
+	MADD R15, R8, R3, R26     // <--                                  // madd	x26, x3, x15, x8
+	MOVW $12, R8              // <--                                  // mov	w8, #12
+	MUL  R10, R30, R10        // <--                                  // mul	x10, x30, x10
+	MOVW $25, R15             // <--                                  // mov	w15, #25
+	MUL  R8, R30, R8          // <--                                  // mul	x8, x30, x8
+	ADD  R3, R12, R12         // <--                                  // add	x12, x12, x3
+	MADD R14, R10, R3, R6     // <--                                  // madd	x6, x3, x14, x10
+	MOVD R0, 208(RSP)         // <--                                  // str	x0, [sp, #192]
+	MADD R15, R8, R3, R14     // <--                                  // madd	x14, x3, x15, x8
+	MOVW $14, R8              // <--                                  // mov	w8, #14
+	ADD  R9, R12, R0          // <--                                  // add	x0, x12, x9
+	MOVW $27, R9              // <--                                  // mov	w9, #27
+	MUL  R11, R30, R10        // <--                                  // mul	x10, x30, x11
+	MOVW $29, R11             // <--                                  // mov	w11, #29
+	MUL  R8, R30, R8          // <--                                  // mul	x8, x30, x8
+	MOVW $37, R15             // <--                                  // mov	w15, #37
+	MADD R9, R10, R3, R19     // <--                                  // madd	x19, x3, x9, x10
+	LSL  $4, R30, R9          // <--                                  // lsl	x9, x30, #4
+	MADD R11, R8, R3, R23     // <--                                  // madd	x23, x3, x11, x8
+	SUB  R30, R9, R8          // <--                                  // sub	x8, x9, x30
+	LSL  $5, R3, R10          // <--                                  // lsl	x10, x3, #5
+	SUB  R3, R8, R8           // <--                                  // sub	x8, x8, x3
+	ADD  R10, R8, R21         // <--                                  // add	x21, x8, x10
+	ADD  R3, R10, R10         // <--                                  // add	x10, x10, x3
+	ADD  R30, R9, R12         // <--                                  // add	x12, x9, x30
+	ADD  R9, R10, R10         // <--                                  // add	x10, x10, x9
+	ADD  $6, R2, R9           // <--                                  // add	x9, x2, #6
+	MOVW $18, R8              // <--                                  // mov	w8, #18
+	MOVW $35, R11             // <--                                  // mov	w11, #35
+	STP  (R6, R14), 120(RSP)  // <--                                  // stp	x6, x14, [sp, #104]
+	MUL  R8, R30, R8          // <--                                  // mul	x8, x30, x8
+	STP  (R19, R23), 96(RSP)  // <--                                  // stp	x19, x23, [sp, #80]
+	MOVD R9, 232(RSP)         // <--                                  // str	x9, [sp, #216]
+	ADD  $10, R7, R9          // <--                                  // add	x9, x7, #10
+	MADD R11, R12, R3, R13    // <--                                  // madd	x13, x3, x11, x12
+	MOVW $39, R11             // <--                                  // mov	w11, #39
+	MUL  R1, R30, R12         // <--                                  // mul	x12, x30, x1
+	MOVW $41, R1              // <--                                  // mov	w1, #41
+	MOVD R9, 256(RSP)         // <--                                  // str	x9, [sp, #240]
+	ADD  $12, R5, R9          // <--                                  // add	x9, x5, #12
+	MADD R15, R8, R3, R17     // <--                                  // madd	x17, x3, x15, x8
+	MOVW $20, R8              // <--                                  // mov	w8, #20
+	MADD R11, R12, R3, R24    // <--                                  // madd	x24, x3, x11, x12
+	ADD  $2, R4, R11          // <--                                  // add	x11, x4, #2
+	MOVD R9, 336(RSP)         // <--                                  // str	x9, [sp, #320]
+	ADD  $14, R0, R9          // <--                                  // add	x9, x0, #14
+	MUL  R8, R30, R8          // <--                                  // mul	x8, x30, x8
+	ADD  $26, R23, R15        // <--                                  // add	x15, x23, #26
+	MOVD R11, 360(RSP)        // <--                                  // str	x11, [sp, #344]
+	ADD  $4, R22, R11         // <--                                  // add	x11, x22, #4
+	MOVD R9, 240(RSP)         // <--                                  // str	x9, [sp, #224]
+	ADD  $16, R25, R9         // <--                                  // add	x9, x25, #16
+	MADD R1, R8, R3, R8       // <--                                  // madd	x8, x3, x1, x8
+	STP  (R10, R24), 48(RSP)  // <--                                  // stp	x10, x24, [sp, #32]
+	ADD  $30, R10, R10        // <--                                  // add	x10, x10, #30
+	MOVD R11, 280(RSP)        // <--                                  // str	x11, [sp, #264]
+	MOVD R9, 224(RSP)         // <--                                  // str	x9, [sp, #208]
+	ADD  $18, R26, R9         // <--                                  // add	x9, x26, #18
+	ADD  $8, R20, R11         // <--                                  // add	x11, x20, #8
+	MOVD R21, 112(RSP)        // <--                                  // str	x21, [sp, #96]
+	STP  (R10, R11), 264(RSP) // <--                                  // stp	x10, x11, [sp, #248]
+	ADD  $38, R8, R10         // <--                                  // add	x10, x8, #38
+	MOVD R9, 320(RSP)         // <--                                  // str	x9, [sp, #304]
+	ADD  $22, R14, R9         // <--                                  // add	x9, x14, #22
+	STP  (R8, R13), 64(RSP)   // <--                                  // stp	x8, x13, [sp, #48]
+	ADD  $20, R16, R8         // <--                                  // add	x8, x16, #20
+	ADD  $20, R6, R11         // <--                                  // add	x11, x6, #20
+	MOVD R9, 328(RSP)         // <--                                  // str	x9, [sp, #312]
+	ADD  $24, R19, R9         // <--                                  // add	x9, x19, #24
+	STP  (R8, R30), 344(RSP)  // <--                                  // stp	x8, x30, [sp, #328]
+	ADD  $24, R22, R8         // <--                                  // add	x8, x22, #24
+	ADD  $28, R21, R3         // <--                                  // add	x3, x21, #28
+	ADD  $32, R13, R23        // <--                                  // add	x23, x13, #32
+	MOVD R9, 248(RSP)         // <--                                  // str	x9, [sp, #232]
+	ADD  $36, R24, R9         // <--                                  // add	x9, x24, #36
+	STP  (R0, R17), 80(RSP)   // <--                                  // stp	x0, x17, [sp, #64]
+	ADD  $34, R17, R14        // <--                                  // add	x14, x17, #34
+	STP  (R4, R2), 184(RSP)   // <--                                  // stp	x4, x2, [sp, #168]
+	ADD  $26, R2, R17         // <--                                  // add	x17, x2, #26
+	STP  (R8, R9), 288(RSP)   // <--                                  // stp	x8, x9, [sp, #272]
+	ADD  $22, R4, R9          // <--                                  // add	x9, x4, #22
+	MOVD R22, 200(RSP)        // <--                                  // str	x22, [sp, #184]
+	ADD  $28, R20, R21        // <--                                  // add	x21, x20, #28
+	ADD  $30, R7, R8          // <--                                  // add	x8, x7, #30
+	STP  (R5, R16), 168(RSP)  // <--                                  // stp	x5, x16, [sp, #152]
+	ADD  $32, R5, R22         // <--                                  // add	x22, x5, #32
+	ADD  $34, R0, R6          // <--                                  // add	x6, x0, #34
+	ADD  $36, R25, R5         // <--                                  // add	x5, x25, #36
+	ADD  $38, R26, R4         // <--                                  // add	x4, x26, #38
+	STP  (R20, R7), 152(RSP)  // <--                                  // stp	x20, x7, [sp, #136]
+	STP  (R25, R26), 136(RSP) // <--                                  // stp	x25, x26, [sp, #120]
+	STP  (R11, R23), 304(RSP) // <--                                  // stp	x11, x23, [sp, #288]
+	CBZ  R30, LBB16_3         // <--                                  // cbz	x30, .LBB16_3
+	MOVD R30, R2              // <--                                  // mov	x2, x30
+	MOVD R16, R12             // <--                                  // mov	x12, x16
+	LDP  272(RSP), (R7, R24)  // <--                                  // ldp	x7, x24, [sp, #256]
+	MOVD R9, R16              // <--                                  // mov	x16, x9
+	MOVD R10, R19             // <--                                  // mov	x19, x10
+	LDP  256(RSP), (R25, R30) // <--                                  // ldp	x25, x30, [sp, #240]
+	MOVD R8, R23              // <--                                  // mov	x23, x8
+	MOVD R17, R26             // <--                                  // mov	x26, x17
+	LDP  240(RSP), (R9, R20)  // <--                                  // ldp	x9, x20, [sp, #224]
+	LDP  224(RSP), (R10, R11) // <--                                  // ldp	x10, x11, [sp, #208]
+	MOVD 208(RSP), R13        // <--                                  // ldr	x13, [sp, #192]
+	MOVD 360(RSP), R1         // <--                                  // ldr	x1, [sp, #344]
+
+LBB16_2:
+	MOVD.P 8(R13), R17          // <--                                  // ldr	x17, [x13], #8
+	STP    (R22, R19), 248(RSP) // <--                                  // stp	x22, x19, [sp, #232]
+	SUBS   $1, R2, R2           // <--                                  // subs	x2, x2, #1
+	MOVD   304(RSP), R19        // <--                                  // ldr	x19, [sp, #288]
+	STP    (R5, R4), 264(RSP)   // <--                                  // stp	x5, x4, [sp, #248]
+	ADD    $1, R17, R4          // <--                                  // add	x4, x17, #1
+	ADD    $2, R17, R5          // <--                                  // add	x5, x17, #2
+	MOVD   R2, 280(RSP)         // <--                                  // str	x2, [sp, #264]
+	EOR    R1, R4, R4           // <--                                  // eor	x4, x4, x1
+	ADD    R19<<1, R19, R2      // <--                                  // add	x2, x19, x19, lsl #1
+	EOR    R24, R5, R5          // <--                                  // eor	x5, x5, x24
+	ADD    R2, R4, R0           // <--                                  // add	x0, x4, x2
+	EOR    R12, R17, R2         // <--                                  // eor	x2, x17, x12
+	ADD    R11, R2, R8          // <--                                  // add	x8, x2, x11
+	ADD    R14<<2, R14, R4      // <--                                  // add	x4, x14, x14, lsl #2
+	ADD    R4, R5, R24          // <--                                  // add	x24, x5, x4
+	ADD    $3, R17, R2          // <--                                  // add	x2, x17, #3
+	ADD    $4, R17, R4          // <--                                  // add	x4, x17, #4
+	MOVD   R0, 360(RSP)         // <--                                  // str	x0, [sp, #344]
+	MOVD   R8, 240(RSP)         // <--                                  // str	x8, [sp, #224]
+	EOR    R11, R2, R8          // <--                                  // eor	x8, x2, x11
+	EOR    R7, R4, R2           // <--                                  // eor	x2, x4, x7
+	ADD    R0<<3, R0, R4        // <--                                  // add	x4, x0, x0, lsl #3
+	MOVD   336(RSP), R0         // <--                                  // ldr	x0, [sp, #320]
+	ADD    $5, R17, R5          // <--                                  // add	x5, x17, #5
+	ADD    R2, R4, R7           // <--                                  // add	x7, x4, x2
+	EOR    R25, R5, R2          // <--                                  // eor	x2, x5, x25
+	ADD    $6, R17, R4          // <--                                  // add	x4, x17, #6
+	ADD    $7, R17, R5          // <--                                  // add	x5, x17, #7
+	EOR    R0, R4, R4           // <--                                  // eor	x4, x4, x0
+	EOR    R9, R5, R0           // <--                                  // eor	x0, x5, x9
+	MOVW   $11, R5              // <--                                  // mov	w5, #11
+	MOVD   R8, 216(RSP)         // <--                                  // str	x8, [sp, #200]
+	MOVD   256(RSP), R9         // <--                                  // ldr	x9, [sp, #240]
+	MOVD   R13, R25             // <--                                  // mov	x25, x13
+	MADD   R5, R2, R10, R22     // <--                                  // madd	x22, x10, x5, x2
+	ADD    $8, R17, R2          // <--                                  // add	x2, x17, #8
+	EOR    R10, R2, R8          // <--                                  // eor	x8, x2, x10
+	ADD    $9, R17, R2          // <--                                  // add	x2, x17, #9
+	ADD    $11, R17, R5         // <--                                  // add	x5, x17, #11
+	STP    (R8, R6), 224(RSP)   // <--                                  // stp	x8, x6, [sp, #208]
+	MOVD   288(RSP), R6         // <--                                  // ldr	x6, [sp, #272]
+	MOVD   320(RSP), R8         // <--                                  // ldr	x8, [sp, #304]
+	SUB    R6, R0, R0           // <--                                  // sub	x0, x0, x6
+	EOR    R8, R2, R1           // <--                                  // eor	x1, x2, x8
+	ADD    $10, R17, R2         // <--                                  // add	x2, x17, #10
+	EOR    R19, R2, R2          // <--                                  // eor	x2, x2, x19
+	MOVW   $21, R19             // <--                                  // mov	w19, #21
+	MOVD   328(RSP), R8         // <--                                  // ldr	x8, [sp, #312]
+	MADD   R19, R2, R15, R10    // <--                                  // madd	x10, x15, x19, x2
+	ADD    $13, R17, R2         // <--                                  // add	x2, x17, #13
+	EOR    R15, R2, R15         // <--                                  // eor	x15, x2, x15
+	MOVW   $13, R2              // <--                                  // mov	w2, #13
+	EOR    R8, R5, R8           // <--                                  // eor	x8, x5, x8
+	ADD    $12, R17, R5         // <--                                  // add	x5, x17, #12
+	EOR    R20, R5, R5          // <--                                  // eor	x5, x5, x20
+	MOVD   296(RSP), R20        // <--                                  // ldr	x20, [sp, #280]
+	MOVD   R10, 304(RSP)        // <--                                  // str	x10, [sp, #288]
+	MADD   R2, R4, R30, R11     // <--                                  // madd	x11, x30, x2, x4
+	ADD    $15, R17, R2         // <--                                  // add	x2, x17, #15
+	MOVD   312(RSP), R10        // <--                                  // ldr	x10, [sp, #296]
+	EOR    R30, R2, R2          // <--                                  // eor	x2, x2, x30
+	ADD    $14, R17, R19        // <--                                  // add	x19, x17, #14
+	ADD    $16, R17, R4         // <--                                  // add	x4, x17, #16
+	SUB    R20, R2, R2          // <--                                  // sub	x2, x2, x20
+	EOR    R3, R19, R3          // <--                                  // eor	x3, x19, x3
+	EOR    R10, R4, R4          // <--                                  // eor	x4, x4, x10
+	ADD    R23<<5, R23, R19     // <--                                  // add	x19, x23, x23, lsl #5
+	ADD    R20<<5, R2, R30      // <--                                  // add	x30, x2, x20, lsl #5
+	ADD    $18, R17, R2         // <--                                  // add	x2, x17, #18
+	ADD    R19, R4, R13         // <--                                  // add	x13, x4, x19
+	EOR    R20, R2, R19         // <--                                  // eor	x19, x2, x20
+	ADD    $19, R17, R2         // <--                                  // add	x2, x17, #19
+	MOVD   344(RSP), R10        // <--                                  // ldr	x10, [sp, #328]
+	EOR    R9, R2, R12          // <--                                  // eor	x12, x2, x9
+	MOVW   $23, R2              // <--                                  // mov	w2, #23
+	ADD    $17, R17, R4         // <--                                  // add	x4, x17, #17
+	EOR    R14, R4, R14         // <--                                  // eor	x14, x4, x14
+	ADD    $21, R17, R4         // <--                                  // add	x4, x17, #21
+	MADD   R2, R8, R10, R20     // <--                                  // madd	x20, x10, x2, x8
+	ADD    $20, R17, R2         // <--                                  // add	x2, x17, #20
+	MOVW   $41, R8              // <--                                  // mov	w8, #41
+	EOR    R10, R2, R2          // <--                                  // eor	x2, x2, x10
+	EOR    R16, R4, R9          // <--                                  // eor	x9, x4, x16
+	ADD    $22, R17, R4         // <--                                  // add	x4, x17, #22
+	MADD   R8, R2, R26, R8      // <--                                  // madd	x8, x26, x8, x2
+	ADD    R6<<4, R0, R16       // <--                                  // add	x16, x0, x6, lsl #4
+	EOR    R6, R4, R10          // <--                                  // eor	x10, x4, x6
+	MOVD   232(RSP), R0         // <--                                  // ldr	x0, [sp, #216]
+	ADD    $23, R17, R2         // <--                                  // add	x2, x17, #23
+	MOVD   R13, 312(RSP)        // <--                                  // str	x13, [sp, #296]
+	EOR    R26, R2, R2          // <--                                  // eor	x2, x2, x26
+	STP    (R11, R8), 336(RSP)  // <--                                  // stp	x11, x8, [sp, #320]
+	MOVW   $19, R8              // <--                                  // mov	w8, #19
+	MADD   R8, R1, R11, R6      // <--                                  // madd	x6, x11, x8, x1
+	MOVD   216(RSP), R8         // <--                                  // ldr	x8, [sp, #200]
+	SUB    R21, R8, R1          // <--                                  // sub	x1, x8, x21
+	MOVW   $25, R8              // <--                                  // mov	w8, #25
+	ADD    R21<<3, R1, R11      // <--                                  // add	x11, x1, x21, lsl #3
+	MOVW   $35, R1              // <--                                  // mov	w1, #35
+	STP    (R6, R20), 320(RSP)  // <--                                  // stp	x6, x20, [sp, #304]
+	MADD   R8, R5, R0, R4       // <--                                  // madd	x4, x0, x8, x5
+	MADD   R1, R14, R24, R14    // <--                                  // madd	x14, x24, x1, x14
+	MOVW   $37, R1              // <--                                  // mov	w1, #37
+	MOVW   $27, R8              // <--                                  // mov	w8, #27
+	MOVW   $43, R5              // <--                                  // mov	w5, #43
+	MADD   R1, R19, R6, R1      // <--                                  // madd	x1, x6, x1, x19
+	MOVW   $45, R6              // <--                                  // mov	w6, #45
+	MADD   R8, R15, R7, R15     // <--                                  // madd	x15, x7, x8, x15
+	MOVW   $29, R8              // <--                                  // mov	w8, #29
+	MADD   R6, R10, R16, R10    // <--                                  // madd	x10, x16, x6, x10
+	MADD   R8, R3, R20, R26     // <--                                  // madd	x26, x20, x8, x3
+	MOVD   R4, R20              // <--                                  // mov	x20, x4
+	STP    (R10, R1), 288(RSP)  // <--                                  // stp	x10, x1, [sp, #272]
+	MOVW   $39, R1              // <--                                  // mov	w1, #39
+	ADD    $24, R17, R4         // <--                                  // add	x4, x17, #24
+	MADD   R1, R12, R13, R19    // <--                                  // madd	x19, x13, x1, x12
+	MOVD   240(RSP), R1         // <--                                  // ldr	x1, [sp, #224]
+	MOVW   $47, R10             // <--                                  // mov	w10, #47
+	EOR    R21, R4, R8          // <--                                  // eor	x8, x4, x21
+	ADD    $25, R17, R4         // <--                                  // add	x4, x17, #25
+	MADD   R5, R9, R1, R3       // <--                                  // madd	x3, x1, x5, x9
+	MOVD   248(RSP), R9         // <--                                  // ldr	x9, [sp, #232]
+	ADD    $26, R17, R5         // <--                                  // add	x5, x17, #26
+	EOR    R23, R4, R4          // <--                                  // eor	x4, x4, x23
+	MOVD   R25, R13             // <--                                  // mov	x13, x25
+	MOVD   R22, R25             // <--                                  // mov	x25, x22
+	EOR    R9, R5, R5           // <--                                  // eor	x5, x5, x9
+	MOVD   R16, R9              // <--                                  // mov	x9, x16
+	MOVD   R3, R16              // <--                                  // mov	x16, x3
+	MOVD   R26, R3              // <--                                  // mov	x3, x26
+	MADD   R10, R2, R26, R26    // <--                                  // madd	x26, x26, x10, x2
+	MOVW   $49, R10             // <--                                  // mov	w10, #49
+	ADD    $27, R17, R2         // <--                                  // add	x2, x17, #27
+	MOVD   R1, R12              // <--                                  // mov	x12, x1
+	MADD   R10, R8, R16, R21    // <--                                  // madd	x21, x16, x10, x8
+	MOVD   264(RSP), R10        // <--                                  // ldr	x10, [sp, #248]
+	MOVW   $51, R8              // <--                                  // mov	w8, #51
+	EOR    R0, R2, R2           // <--                                  // eor	x2, x2, x0
+	MOVD   360(RSP), R1         // <--                                  // ldr	x1, [sp, #344]
+	MADD   R8, R4, R10, R23     // <--                                  // madd	x23, x10, x8, x4
+	MOVW   $53, R8              // <--                                  // mov	w8, #53
+	ADD    $28, R17, R4         // <--                                  // add	x4, x17, #28
+	ADD    $29, R17, R17        // <--                                  // add	x17, x17, #29
+	MADD   R8, R5, R22, R22     // <--                                  // madd	x22, x22, x8, x5
+	MOVW   $55, R8              // <--                                  // mov	w8, #55
+	EOR    R10, R4, R4          // <--                                  // eor	x4, x4, x10
+	MADD   R8, R2, R20, R6      // <--                                  // madd	x6, x20, x8, x2
+	MOVW   $57, R8              // <--                                  // mov	w8, #57
+	MADD   R8, R4, R19, R5      // <--                                  // madd	x5, x19, x8, x4
+	MOVD   272(RSP), R8         // <--                                  // ldr	x8, [sp, #256]
+	EOR    R8, R17, R17         // <--                                  // eor	x17, x17, x8
+	ADD    R8<<4, R8, R2        // <--                                  // add	x2, x8, x8, lsl #4
+	MOVW   $59, R8              // <--                                  // mov	w8, #59
+	MADD   R8, R17, R22, R4     // <--                                  // madd	x4, x22, x8, x17
+	MOVD   224(RSP), R8         // <--                                  // ldr	x8, [sp, #208]
+	ADD    R2, R8, R10          // <--                                  // add	x10, x8, x2
+	MOVD   280(RSP), R2         // <--                                  // ldr	x2, [sp, #264]
+	BNE    LBB16_2              // <--                                  // b.ne	.LBB16_2
+	JMP    LBB16_4              // <--                                  // b	.LBB16_4
+
+LBB16_3:
+	MOVD R16, R12             // <--                                  // mov	x12, x16
+	MOVD R9, R16              // <--                                  // mov	x16, x9
+	LDP  272(RSP), (R7, R24)  // <--                                  // ldp	x7, x24, [sp, #256]
+	MOVD R10, R19             // <--                                  // mov	x19, x10
+	MOVD R8, R23              // <--                                  // mov	x23, x8
+	LDP  256(RSP), (R25, R30) // <--                                  // ldp	x25, x30, [sp, #240]
+	MOVD R17, R26             // <--                                  // mov	x26, x17
+	LDP  240(RSP), (R9, R20)  // <--                                  // ldp	x9, x20, [sp, #224]
+	LDP  224(RSP), (R10, R11) // <--                                  // ldp	x10, x11, [sp, #208]
+	MOVD 360(RSP), R1         // <--                                  // ldr	x1, [sp, #344]
+
+LBB16_4:
+	MOVD 336(RSP), R8         // <--                                  // ldr	x8, [sp, #320]
+	EOR  R11, R1, R1          // <--                                  // eor	x1, x1, x11
+	EOR  R7, R1, R1           // <--                                  // eor	x1, x1, x7
+	MOVD R3, R13              // <--                                  // mov	x13, x3
+	EOR  R24, R12, R17        // <--                                  // eor	x17, x12, x24
+	MOVD 88(RSP), R2          // <--                                  // ldr	x2, [sp, #72]
+	EOR  R8, R1, R1           // <--                                  // eor	x1, x1, x8
+	MOVD 320(RSP), R8         // <--                                  // ldr	x8, [sp, #304]
+	EOR  R9, R1, R0           // <--                                  // eor	x0, x1, x9
+	EOR  R25, R17, R17        // <--                                  // eor	x17, x17, x25
+	EOR  R17, R0, R17         // <--                                  // eor	x17, x0, x17
+	ADD  R2<<1, R2, R2        // <--                                  // add	x2, x2, x2, lsl #1
+	EOR  R8, R10, R3          // <--                                  // eor	x3, x10, x8
+	MOVD 304(RSP), R8         // <--                                  // ldr	x8, [sp, #288]
+	EOR  R8, R3, R1           // <--                                  // eor	x1, x3, x8
+	MOVD 328(RSP), R8         // <--                                  // ldr	x8, [sp, #312]
+	EOR  R1, R17, R17         // <--                                  // eor	x17, x17, x1
+	EOR  R20, R8, R11         // <--                                  // eor	x11, x8, x20
+	MOVD 312(RSP), R8         // <--                                  // ldr	x8, [sp, #296]
+	EOR  R15, R11, R11        // <--                                  // eor	x11, x11, x15
+	EOR  R13, R11, R11        // <--                                  // eor	x11, x11, x13
+	EOR  R8, R30, R15         // <--                                  // eor	x15, x30, x8
+	MOVD 296(RSP), R8         // <--                                  // ldr	x8, [sp, #280]
+	EOR  R14, R15, R14        // <--                                  // eor	x14, x15, x14
+	EOR  R11, R17, R11        // <--                                  // eor	x11, x17, x11
+	EOR  R8, R14, R13         // <--                                  // eor	x13, x14, x8
+	MOVD 288(RSP), R8         // <--                                  // ldr	x8, [sp, #272]
+	EOR  R19, R13, R10        // <--                                  // eor	x10, x13, x19
+	EOR  R8, R16, R9          // <--                                  // eor	x9, x16, x8
+	MOVD 344(RSP), R8         // <--                                  // ldr	x8, [sp, #328]
+	EOR  R26, R9, R9          // <--                                  // eor	x9, x9, x26
+	EOR  R8, R10, R10         // <--                                  // eor	x10, x10, x8
+	EOR  R21, R9, R8          // <--                                  // eor	x8, x9, x21
+	EOR  R23, R8, R8          // <--                                  // eor	x8, x8, x23
+	EOR  R10, R11, R9         // <--                                  // eor	x9, x11, x10
+	EOR  R22, R8, R8          // <--                                  // eor	x8, x8, x22
+	EOR  R6, R8, R8           // <--                                  // eor	x8, x8, x6
+	EOR  R5, R8, R8           // <--                                  // eor	x8, x8, x5
+	EOR  R4, R8, R8           // <--                                  // eor	x8, x8, x4
+	EOR  R8, R9, R6           // <--                                  // eor	x6, x9, x8
+	LDP  176(RSP), (R8, R9)   // <--                                  // ldp	x8, x9, [sp, #160]
+	ADD  R6, R2, R2           // <--                                  // add	x2, x2, x6
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R8, R6, R25          // <--                                  // add	x25, x6, x8
+	ADD  R6, R9, R21          // <--                                  // add	x21, x9, x6
+	LDP  192(RSP), (R9, R8)   // <--                                  // ldp	x9, x8, [sp, #176]
+	MOVD R6, 200(RSP)         // <--                                  // str	x6, [sp, #184]
+	MOVD R25, 184(RSP)        // <--                                  // str	x25, [sp, #168]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R6, R9, R12          // <--                                  // add	x12, x9, x6
+	ADD  R6, R8, R17          // <--                                  // add	x17, x8, x6
+	LDP  152(RSP), (R8, R9)   // <--                                  // ldp	x8, x9, [sp, #136]
+	ADD  $28, R17, R23        // <--                                  // add	x23, x17, #28
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R6, R8, R0           // <--                                  // add	x0, x8, x6
+	ADD  R6, R9, R11          // <--                                  // add	x11, x9, x6
+	MOVD 168(RSP), R8         // <--                                  // ldr	x8, [sp, #152]
+	MOVD 80(RSP), R9          // <--                                  // ldr	x9, [sp, #64]
+	ADD  $36, R0, R26         // <--                                  // add	x26, x0, #36
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R6, R8, R1           // <--                                  // add	x1, x8, x6
+	ADD  R6, R9, R20          // <--                                  // add	x20, x9, x6
+	LDP  136(RSP), (R8, R9)   // <--                                  // ldp	x8, x9, [sp, #120]
+	ADD  $28, R20, R3         // <--                                  // add	x3, x20, #28
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R6, R8, R30          // <--                                  // add	x30, x8, x6
+	ADD  R6, R9, R22          // <--                                  // add	x22, x9, x6
+	LDP  120(RSP), (R8, R9)   // <--                                  // ldp	x8, x9, [sp, #104]
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R6, R8, R8           // <--                                  // add	x8, x8, x6
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  $30, R8, R10         // <--                                  // add	x10, x8, #30
+	ADD  R6, R9, R9           // <--                                  // add	x9, x9, x6
+	ADD  $40, R8, R24         // <--                                  // add	x24, x8, #40
+	ADD  $44, R9, R8          // <--                                  // add	x8, x9, #44
+	MOVD R10, 176(RSP)        // <--                                  // str	x10, [sp, #160]
+	ADD  $33, R9, R10         // <--                                  // add	x10, x9, #33
+	MOVD R8, 328(RSP)         // <--                                  // str	x8, [sp, #312]
+	ADD  $68, R2, R9          // <--                                  // add	x9, x2, #68
+	MOVD R10, 192(RSP)        // <--                                  // str	x10, [sp, #176]
+	LDP  96(RSP), (R10, R13)  // <--                                  // ldp	x10, x13, [sp, #80]
+	ADD  R10<<1, R10, R10     // <--                                  // add	x10, x10, x10, lsl #1
+	ADD  R13<<1, R13, R13     // <--                                  // add	x13, x13, x13, lsl #1
+	ADD  R6, R10, R10         // <--                                  // add	x10, x10, x6
+	ADD  R6, R13, R13         // <--                                  // add	x13, x13, x6
+	ADD  $36, R10, R15        // <--                                  // add	x15, x10, #36
+	ADD  $39, R13, R14        // <--                                  // add	x14, x13, #39
+	ADD  $52, R13, R8         // <--                                  // add	x8, x13, #52
+	ADD  $48, R10, R10        // <--                                  // add	x10, x10, #48
+	MOVD 352(RSP), R13        // <--                                  // ldr	x13, [sp, #336]
+	STP  (R15, R14), 160(RSP) // <--                                  // stp	x15, x14, [sp, #144]
+	MOVD 112(RSP), R14        // <--                                  // ldr	x14, [sp, #96]
+	MOVD 48(RSP), R15         // <--                                  // ldr	x15, [sp, #32]
+	MOVD R8, 320(RSP)         // <--                                  // str	x8, [sp, #304]
+	ADD  R14<<1, R14, R14     // <--                                  // add	x14, x14, x14, lsl #1
+	ADD  R6, R14, R16         // <--                                  // add	x16, x14, x6
+	ADD  R15<<1, R15, R15     // <--                                  // add	x15, x15, x15, lsl #1
+	ADD  $42, R16, R14        // <--                                  // add	x14, x16, #42
+	ADD  R6, R15, R15         // <--                                  // add	x15, x15, x6
+	MOVD R14, 144(RSP)        // <--                                  // str	x14, [sp, #128]
+	ADD  $45, R15, R14        // <--                                  // add	x14, x15, #45
+	MOVD R14, 152(RSP)        // <--                                  // str	x14, [sp, #136]
+	LDP  64(RSP), (R4, R14)   // <--                                  // ldp	x4, x14, [sp, #48]
+	ADD  R4<<1, R4, R4        // <--                                  // add	x4, x4, x4, lsl #1
+	ADD  R14<<1, R14, R14     // <--                                  // add	x14, x14, x14, lsl #1
+	ADD  R6, R4, R19          // <--                                  // add	x19, x4, x6
+	ADD  R6, R14, R5          // <--                                  // add	x5, x14, x6
+	ADD  $56, R16, R4         // <--                                  // add	x4, x16, #56
+	ADD  $48, R5, R14         // <--                                  // add	x14, x5, #48
+	ADD  $64, R5, R8          // <--                                  // add	x8, x5, #64
+	ADD  $44, R1, R16         // <--                                  // add	x16, x1, #44
+	ADD  $56, R22, R5         // <--                                  // add	x5, x22, #56
+	MOVD R14, 128(RSP)        // <--                                  // str	x14, [sp, #112]
+	ADD  $51, R2, R14         // <--                                  // add	x14, x2, #51
+	MOVD R8, 296(RSP)         // <--                                  // str	x8, [sp, #280]
+	ADD  $40, R11, R2         // <--                                  // add	x2, x11, #40
+	MOVD R14, 136(RSP)        // <--                                  // str	x14, [sp, #120]
+	MOVD 56(RSP), R14         // <--                                  // ldr	x14, [sp, #40]
+	ADD  R14<<1, R14, R14     // <--                                  // add	x14, x14, x14, lsl #1
+	ADD  R6, R14, R7          // <--                                  // add	x7, x14, x6
+	ADD  $60, R15, R6         // <--                                  // add	x6, x15, #60
+	ADD  $54, R7, R8          // <--                                  // add	x8, x7, #54
+	ADD  $72, R7, R15         // <--                                  // add	x15, x7, #72
+	ADD  $32, R12, R7         // <--                                  // add	x7, x12, #32
+	ADD  $32, R30, R14        // <--                                  // add	x14, x30, #32
+	MOVD R8, 120(RSP)         // <--                                  // str	x8, [sp, #104]
+	ADD  $57, R19, R8         // <--                                  // add	x8, x19, #57
+	ADD  $76, R19, R19        // <--                                  // add	x19, x19, #76
+	MOVD R8, 112(RSP)         // <--                                  // str	x8, [sp, #96]
+	ADD  $3, R21, R8          // <--                                  // add	x8, x21, #3
+	MOVD R8, 104(RSP)         // <--                                  // str	x8, [sp, #88]
+	ADD  $4, R21, R8          // <--                                  // add	x8, x21, #4
+	MOVD R8, 336(RSP)         // <--                                  // str	x8, [sp, #320]
+	ADD  $24, R21, R8         // <--                                  // add	x8, x21, #24
+	MOVD R8, 344(RSP)         // <--                                  // str	x8, [sp, #328]
+	ADD  $6, R17, R8          // <--                                  // add	x8, x17, #6
+	MOVD R8, 96(RSP)          // <--                                  // str	x8, [sp, #80]
+	ADD  $8, R17, R8          // <--                                  // add	x8, x17, #8
+	ADD  $20, R11, R17        // <--                                  // add	x17, x11, #20
+	STP  (R9, R8), 256(RSP)   // <--                                  // stp	x9, x8, [sp, #240]
+	ADD  $12, R12, R8         // <--                                  // add	x8, x12, #12
+	ADD  $9, R12, R9          // <--                                  // add	x9, x12, #9
+	ADD  $48, R20, R12        // <--                                  // add	x12, x20, #48
+	MOVD R8, 248(RSP)         // <--                                  // str	x8, [sp, #232]
+	ADD  $12, R0, R8          // <--                                  // add	x8, x0, #12
+	STP  (R8, R9), 80(RSP)    // <--                                  // stp	x8, x9, [sp, #64]
+	ADD  $16, R0, R8          // <--                                  // add	x8, x0, #16
+	ADD  $15, R11, R9         // <--                                  // add	x9, x11, #15
+	ADD  $24, R1, R0          // <--                                  // add	x0, x1, #24
+	MOVD R8, 360(RSP)         // <--                                  // str	x8, [sp, #344]
+	ADD  $18, R1, R8          // <--                                  // add	x8, x1, #18
+	ADD  $36, R22, R1         // <--                                  // add	x1, x22, #36
+	STP  (R8, R9), 56(RSP)    // <--                                  // stp	x8, x9, [sp, #40]
+	ADD  $21, R20, R9         // <--                                  // add	x9, x20, #21
+	ADD  $24, R30, R8         // <--                                  // add	x8, x30, #24
+	STP  (R8, R9), 40(RSP)    // <--                                  // stp	x8, x9, [sp, #24]
+	ADD  $52, R30, R8         // <--                                  // add	x8, x30, #52
+	STP  (R8, R7), 280(RSP)   // <--                                  // stp	x8, x7, [sp, #264]
+	ADD  $27, R22, R8         // <--                                  // add	x8, x22, #27
+	MOVD R8, 32(RSP)          // <--                                  // str	x8, [sp, #16]
+	ADD  $20, R25, R8         // <--                                  // add	x8, x25, #20
+	STP  (R8, R12), 304(RSP)  // <--                                  // stp	x8, x12, [sp, #288]
+	CBZ  R13, LBB16_7         // <--                                  // cbz	x13, .LBB16_7
+	MOVD 208(RSP), R11        // <--                                  // ldr	x11, [sp, #192]
+	MOVD R16, R7              // <--                                  // mov	x7, x16
+	LDP  256(RSP), (R20, R16) // <--                                  // ldp	x20, x16, [sp, #240]
+	MOVD R13, R30             // <--                                  // mov	x30, x13
+	MOVD R6, R22              // <--                                  // mov	x22, x6
+	MOVD R11, 272(RSP)        // <--                                  // str	x11, [sp, #256]
+	MOVD R25, R11             // <--                                  // mov	x11, x25
+	MOVD R2, R6               // <--                                  // mov	x6, x2
+	MOVD R17, R13             // <--                                  // mov	x13, x17
+	MOVD R4, R21              // <--                                  // mov	x21, x4
+	MOVD R1, R4               // <--                                  // mov	x4, x1
+	MOVD 248(RSP), R2         // <--                                  // ldr	x2, [sp, #232]
+	MOVD R15, R9              // <--                                  // mov	x9, x15
+	MOVD R3, R15              // <--                                  // mov	x15, x3
+	MOVD R3, R12              // <--                                  // mov	x12, x3
+
+LBB16_6:
+	MOVD   272(RSP), R8         // <--                                  // ldr	x8, [sp, #256]
+	SUBS   $1, R30, R30         // <--                                  // subs	x30, x30, #1
+	STP    (R7, R5), 248(RSP)   // <--                                  // stp	x7, x5, [sp, #232]
+	ADD    R24<<1, R24, R12     // <--                                  // add	x12, x24, x24, lsl #1
+	MOVD.P 8(R8), R25           // <--                                  // ldr	x25, [x8], #8
+	STP    (R30, R8), 264(RSP)  // <--                                  // stp	x30, x8, [sp, #248]
+	MOVD   336(RSP), R8         // <--                                  // ldr	x8, [sp, #320]
+	ADD    $1, R25, R5          // <--                                  // add	x5, x25, #1
+	EOR    R8, R5, R8           // <--                                  // eor	x8, x5, x8
+	ADD    $2, R25, R5          // <--                                  // add	x5, x25, #2
+	EOR    R16, R5, R5          // <--                                  // eor	x5, x5, x16
+	ADD    R12, R8, R16         // <--                                  // add	x16, x8, x12
+	EOR    R11, R25, R12        // <--                                  // eor	x12, x25, x11
+	MOVD   R20, R8              // <--                                  // mov	x8, x20
+	ADD    R2, R12, R7          // <--                                  // add	x7, x12, x2
+	ADD    $3, R25, R12         // <--                                  // add	x12, x25, #3
+	EOR    R2, R12, R11         // <--                                  // eor	x11, x12, x2
+	ADD    R20<<2, R20, R20     // <--                                  // add	x20, x20, x20, lsl #2
+	ADD    R20, R5, R20         // <--                                  // add	x20, x5, x20
+	ADD    $4, R25, R5          // <--                                  // add	x5, x25, #4
+	ADD    R16<<3, R16, R17     // <--                                  // add	x17, x16, x16, lsl #3
+	ADD    $6, R25, R2          // <--                                  // add	x2, x25, #6
+	MOVD   R11, 232(RSP)        // <--                                  // str	x11, [sp, #216]
+	MOVD   360(RSP), R11        // <--                                  // ldr	x11, [sp, #344]
+	EOR    R0, R2, R0           // <--                                  // eor	x0, x2, x0
+	MOVD   R16, 336(RSP)        // <--                                  // str	x16, [sp, #320]
+	MOVW   $13, R16             // <--                                  // mov	w16, #13
+	EOR    R11, R5, R12         // <--                                  // eor	x12, x5, x11
+	ADD    $5, R25, R5          // <--                                  // add	x5, x25, #5
+	ADD    R12, R17, R11        // <--                                  // add	x11, x17, x12
+	MOVW   $11, R17             // <--                                  // mov	w17, #11
+	EOR    R13, R5, R12         // <--                                  // eor	x12, x5, x13
+	ADD    $7, R25, R5          // <--                                  // add	x5, x25, #7
+	MADD   R17, R12, R14, R30   // <--                                  // madd	x30, x14, x17, x12
+	ADD    $8, R25, R12         // <--                                  // add	x12, x25, #8
+	MOVD   R11, 360(RSP)        // <--                                  // str	x11, [sp, #344]
+	EOR    R14, R12, R11        // <--                                  // eor	x11, x12, x14
+	ADD    $9, R25, R12         // <--                                  // add	x12, x25, #9
+	EOR    R15, R5, R15         // <--                                  // eor	x15, x5, x15
+	ADD    $11, R25, R5         // <--                                  // add	x5, x25, #11
+	MOVW   $21, R17             // <--                                  // mov	w17, #21
+	MOVD   R11, 240(RSP)        // <--                                  // str	x11, [sp, #224]
+	EOR    R4, R12, R11         // <--                                  // eor	x11, x12, x4
+	ADD    $10, R25, R12        // <--                                  // add	x12, x25, #10
+	ADD    $15, R25, R4         // <--                                  // add	x4, x25, #15
+	EOR    R24, R12, R12        // <--                                  // eor	x12, x12, x24
+	MADD   R16, R0, R22, R3     // <--                                  // madd	x3, x22, x16, x0
+	MOVD   R11, 216(RSP)        // <--                                  // str	x11, [sp, #200]
+	MOVD   328(RSP), R11        // <--                                  // ldr	x11, [sp, #312]
+	EOR    R22, R4, R4          // <--                                  // eor	x4, x4, x22
+	MOVD   R6, R22              // <--                                  // mov	x22, x6
+	ADD    $16, R25, R6         // <--                                  // add	x6, x25, #16
+	SUB    R9, R4, R16          // <--                                  // sub	x16, x4, x9
+	EOR    R11, R5, R14         // <--                                  // eor	x14, x5, x11
+	ADD    $12, R25, R5         // <--                                  // add	x5, x25, #12
+	EOR    R10, R5, R1          // <--                                  // eor	x1, x5, x10
+	MOVD   320(RSP), R10        // <--                                  // ldr	x10, [sp, #304]
+	ADD    R22<<5, R22, R13     // <--                                  // add	x13, x22, x22, lsl #5
+	ADD    $14, R25, R5         // <--                                  // add	x5, x25, #14
+	EOR    R21, R5, R5          // <--                                  // eor	x5, x5, x21
+	ADD    R9<<5, R16, R21      // <--                                  // add	x21, x16, x9, lsl #5
+	MADD   R17, R12, R10, R11   // <--                                  // madd	x11, x10, x17, x12
+	ADD    $18, R25, R16        // <--                                  // add	x16, x25, #18
+	EOR    R9, R16, R17         // <--                                  // eor	x17, x16, x9
+	ADD    $19, R25, R16        // <--                                  // add	x16, x25, #19
+	ADD    $21, R25, R4         // <--                                  // add	x4, x25, #21
+	EOR    R19, R16, R0         // <--                                  // eor	x0, x16, x19
+	ADD    $20, R25, R16        // <--                                  // add	x16, x25, #20
+	ADD    $13, R25, R12        // <--                                  // add	x12, x25, #13
+	MOVD   R11, 224(RSP)        // <--                                  // str	x11, [sp, #208]
+	EOR    R10, R12, R12        // <--                                  // eor	x12, x12, x10
+	LDP    288(RSP), (R2, R11)  // <--                                  // ldp	x2, x11, [sp, #272]
+	MOVD   216(RSP), R10        // <--                                  // ldr	x10, [sp, #200]
+	MOVD   280(RSP), R19        // <--                                  // ldr	x19, [sp, #264]
+	EOR    R11, R6, R6          // <--                                  // eor	x6, x6, x11
+	ADD    R13, R6, R24         // <--                                  // add	x24, x6, x13
+	ADD    $17, R25, R13        // <--                                  // add	x13, x25, #17
+	EOR    R8, R13, R13         // <--                                  // eor	x13, x13, x8
+	MOVW   $23, R8              // <--                                  // mov	w8, #23
+	LDP    304(RSP), (R11, R6)  // <--                                  // ldp	x11, x6, [sp, #288]
+	MADD   R8, R14, R11, R9     // <--                                  // madd	x9, x11, x8, x14
+	MOVD   344(RSP), R8         // <--                                  // ldr	x8, [sp, #328]
+	EOR    R11, R16, R11        // <--                                  // eor	x11, x16, x11
+	SUB    R23, R15, R16        // <--                                  // sub	x16, x15, x23
+	ADD    R23<<4, R16, R15     // <--                                  // add	x15, x16, x23, lsl #4
+	ADD    $23, R25, R16        // <--                                  // add	x16, x25, #23
+	EOR    R8, R4, R14          // <--                                  // eor	x14, x4, x8
+	MOVW   $41, R8              // <--                                  // mov	w8, #41
+	ADD    $22, R25, R4         // <--                                  // add	x4, x25, #22
+	MADD   R8, R11, R2, R8      // <--                                  // madd	x8, x2, x8, x11
+	EOR    R23, R4, R23         // <--                                  // eor	x23, x4, x23
+	MOVD   360(RSP), R11        // <--                                  // ldr	x11, [sp, #344]
+	STP    (R24, R8), 296(RSP)  // <--                                  // stp	x24, x8, [sp, #280]
+	EOR    R2, R16, R8          // <--                                  // eor	x8, x16, x2
+	MOVW   $19, R16             // <--                                  // mov	w16, #19
+	MOVW   $25, R2              // <--                                  // mov	w2, #25
+	MADD   R16, R10, R3, R4     // <--                                  // madd	x4, x3, x16, x10
+	MOVD   232(RSP), R10        // <--                                  // ldr	x10, [sp, #216]
+	SUB    R26, R10, R16        // <--                                  // sub	x16, x10, x26
+	MADD   R2, R1, R6, R10      // <--                                  // madd	x10, x6, x2, x1
+	ADD    R26<<3, R16, R2      // <--                                  // add	x2, x16, x26, lsl #3
+	MOVW   $27, R16             // <--                                  // mov	w16, #27
+	MADD   R16, R12, R11, R11   // <--                                  // madd	x11, x11, x16, x12
+	MOVW   $29, R12             // <--                                  // mov	w12, #29
+	MOVD   R20, R16             // <--                                  // mov	x16, x20
+	MADD   R12, R5, R9, R1      // <--                                  // madd	x1, x9, x12, x5
+	MOVW   $35, R5              // <--                                  // mov	w5, #35
+	ADD    $24, R25, R12        // <--                                  // add	x12, x25, #24
+	STP    (R11, R9), 320(RSP)  // <--                                  // stp	x11, x9, [sp, #304]
+	MADD   R5, R13, R20, R20    // <--                                  // madd	x20, x20, x5, x13
+	MOVW   $37, R13             // <--                                  // mov	w13, #37
+	MOVW   $39, R11             // <--                                  // mov	w11, #39
+	MOVW   $43, R5              // <--                                  // mov	w5, #43
+	EOR    R26, R12, R12        // <--                                  // eor	x12, x12, x26
+	MADD   R13, R17, R4, R9     // <--                                  // madd	x9, x4, x13, x17
+	ADD    $25, R25, R13        // <--                                  // add	x13, x25, #25
+	MADD   R11, R0, R24, R17    // <--                                  // madd	x17, x24, x11, x0
+	MOVD   R7, R11              // <--                                  // mov	x11, x7
+	MADD   R5, R14, R7, R7      // <--                                  // madd	x7, x7, x5, x14
+	MOVD   248(RSP), R14        // <--                                  // ldr	x14, [sp, #232]
+	ADD    $26, R25, R5         // <--                                  // add	x5, x25, #26
+	EOR    R22, R13, R13        // <--                                  // eor	x13, x13, x22
+	MOVD   R21, R22             // <--                                  // mov	x22, x21
+	MOVD   R3, R0               // <--                                  // mov	x0, x3
+	EOR    R14, R5, R5          // <--                                  // eor	x5, x5, x14
+	MOVW   $45, R14             // <--                                  // mov	w14, #45
+	MOVD   R7, 344(RSP)         // <--                                  // str	x7, [sp, #328]
+	MOVD   R1, R21              // <--                                  // mov	x21, x1
+	MADD   R14, R23, R15, R23   // <--                                  // madd	x23, x15, x14, x23
+	MOVW   $47, R14             // <--                                  // mov	w14, #47
+	MOVD   224(RSP), R24        // <--                                  // ldr	x24, [sp, #208]
+	MADD   R14, R8, R1, R8      // <--                                  // madd	x8, x1, x14, x8
+	MOVW   $49, R14             // <--                                  // mov	w14, #49
+	MADD   R14, R12, R7, R26    // <--                                  // madd	x26, x7, x14, x12
+	MOVW   $53, R14             // <--                                  // mov	w14, #53
+	MOVW   $51, R12             // <--                                  // mov	w12, #51
+	MOVD   R8, 288(RSP)         // <--                                  // str	x8, [sp, #272]
+	ADD    $27, R25, R8         // <--                                  // add	x8, x25, #27
+	MADD   R14, R5, R30, R7     // <--                                  // madd	x7, x30, x14, x5
+	MOVW   $55, R14             // <--                                  // mov	w14, #55
+	EOR    R6, R8, R8           // <--                                  // eor	x8, x8, x6
+	MADD   R12, R13, R19, R6    // <--                                  // madd	x6, x19, x12, x13
+	ADD    $28, R25, R12        // <--                                  // add	x12, x25, #28
+	MADD   R14, R8, R10, R8     // <--                                  // madd	x8, x10, x14, x8
+	MOVW   $57, R14             // <--                                  // mov	w14, #57
+	EOR    R19, R12, R12        // <--                                  // eor	x12, x12, x19
+	MOVD   R30, R13             // <--                                  // mov	x13, x30
+	MOVD   R17, R19             // <--                                  // mov	x19, x17
+	MADD   R14, R12, R17, R12   // <--                                  // madd	x12, x17, x14, x12
+	MOVW   $59, R14             // <--                                  // mov	w14, #59
+	MOVD   R8, 312(RSP)         // <--                                  // str	x8, [sp, #296]
+	ADD    $29, R25, R8         // <--                                  // add	x8, x25, #29
+	MOVD   R12, 280(RSP)        // <--                                  // str	x12, [sp, #264]
+	LDP    256(RSP), (R12, R30) // <--                                  // ldp	x12, x30, [sp, #240]
+	EOR    R12, R8, R8          // <--                                  // eor	x8, x8, x12
+	ADD    R12<<4, R12, R12     // <--                                  // add	x12, x12, x12, lsl #4
+	MADD   R14, R8, R7, R5      // <--                                  // madd	x5, x7, x14, x8
+	MOVD   240(RSP), R8         // <--                                  // ldr	x8, [sp, #224]
+	ADD    R12, R8, R14         // <--                                  // add	x14, x8, x12
+	BNE    LBB16_6              // <--                                  // b.ne	.LBB16_6
+	JMP    LBB16_8              // <--                                  // b	.LBB16_8
+
+LBB16_7:
+	MOVD R16, R7              // <--                                  // mov	x7, x16
+	MOVD R25, R11             // <--                                  // mov	x11, x25
+	LDP  256(RSP), (R20, R16) // <--                                  // ldp	x20, x16, [sp, #240]
+	MOVD R6, R22              // <--                                  // mov	x22, x6
+	MOVD R2, R6               // <--                                  // mov	x6, x2
+	MOVD R17, R13             // <--                                  // mov	x13, x17
+	MOVD R4, R21              // <--                                  // mov	x21, x4
+	MOVD R1, R4               // <--                                  // mov	x4, x1
+	MOVD 248(RSP), R2         // <--                                  // ldr	x2, [sp, #232]
+	MOVD R15, R9              // <--                                  // mov	x9, x15
+	MOVD R3, R15              // <--                                  // mov	x15, x3
+	MOVD R3, R12              // <--                                  // mov	x12, x3
+
+LBB16_8:
+	MOVD R20, R12             // <--                                  // mov	x12, x20
+	EOR  R16, R11, R20        // <--                                  // eor	x20, x11, x16
+	MOVD 336(RSP), R8         // <--                                  // ldr	x8, [sp, #320]
+	MOVD 360(RSP), R11        // <--                                  // ldr	x11, [sp, #344]
+	EOR  R2, R8, R8           // <--                                  // eor	x8, x8, x2
+	EOR  R11, R20, R17        // <--                                  // eor	x17, x20, x11
+	MOVD 328(RSP), R11        // <--                                  // ldr	x11, [sp, #312]
+	EOR  R13, R8, R8          // <--                                  // eor	x8, x8, x13
+	EOR  R0, R8, R8           // <--                                  // eor	x8, x8, x0
+	EOR  R14, R15, R0         // <--                                  // eor	x0, x15, x14
+	EOR  R17, R8, R8          // <--                                  // eor	x8, x8, x17
+	EOR  R4, R0, R17          // <--                                  // eor	x17, x0, x4
+	EOR  R11, R24, R14        // <--                                  // eor	x14, x24, x11
+	MOVD 320(RSP), R11        // <--                                  // ldr	x11, [sp, #304]
+	EOR  R17, R8, R8          // <--                                  // eor	x8, x8, x17
+	EOR  R10, R14, R10        // <--                                  // eor	x10, x14, x10
+	EOR  R21, R8, R8          // <--                                  // eor	x8, x8, x21
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R22, R8, R8          // <--                                  // eor	x8, x8, x22
+	EOR  R10, R8, R8          // <--                                  // eor	x8, x8, x10
+	LDP  296(RSP), (R10, R11) // <--                                  // ldp	x10, x11, [sp, #280]
+	EOR  R12, R10, R10        // <--                                  // eor	x10, x10, x12
+	EOR  R9, R10, R10         // <--                                  // eor	x10, x10, x9
+	EOR  R11, R19, R9         // <--                                  // eor	x9, x19, x11
+	EOR  R10, R8, R8          // <--                                  // eor	x8, x8, x10
+	MOVD 344(RSP), R10        // <--                                  // ldr	x10, [sp, #328]
+	MOVD 288(RSP), R11        // <--                                  // ldr	x11, [sp, #272]
+	EOR  R10, R9, R9          // <--                                  // eor	x9, x9, x10
+	EOR  R7, R6, R10          // <--                                  // eor	x10, x6, x7
+	EOR  R23, R9, R9          // <--                                  // eor	x9, x9, x23
+	EOR  R11, R9, R9          // <--                                  // eor	x9, x9, x11
+	MOVD 312(RSP), R11        // <--                                  // ldr	x11, [sp, #296]
+	EOR  R26, R9, R9          // <--                                  // eor	x9, x9, x26
+	EOR  R9, R8, R8           // <--                                  // eor	x8, x8, x9
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	MOVD 280(RSP), R11        // <--                                  // ldr	x11, [sp, #264]
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R5, R10, R9          // <--                                  // eor	x9, x10, x5
+	EOR  R9, R8, R8           // <--                                  // eor	x8, x8, x9
+	MOVD 200(RSP), R9         // <--                                  // ldr	x9, [sp, #184]
+	ADD  R9, R8, R15          // <--                                  // add	x15, x8, x9
+	MOVD 184(RSP), R8         // <--                                  // ldr	x8, [sp, #168]
+	ADD  R8<<1, R8, R8        // <--                                  // add	x8, x8, x8, lsl #1
+	ADD  R8, R15, R2          // <--                                  // add	x2, x15, x8
+	MOVD 104(RSP), R8         // <--                                  // ldr	x8, [sp, #88]
+	ADD  $1, R2, R22          // <--                                  // add	x22, x2, #1
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 96(RSP), R8          // <--                                  // ldr	x8, [sp, #80]
+	ADD  R9, R15, R7          // <--                                  // add	x7, x15, x9
+	MOVD R15, 96(RSP)         // <--                                  // str	x15, [sp, #80]
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 88(RSP), R8          // <--                                  // ldr	x8, [sp, #72]
+	ADD  R9, R15, R21         // <--                                  // add	x21, x15, x9
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 80(RSP), R8          // <--                                  // ldr	x8, [sp, #64]
+	ADD  R9, R15, R25         // <--                                  // add	x25, x15, x9
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 64(RSP), R8          // <--                                  // ldr	x8, [sp, #48]
+	ADD  R9, R15, R24         // <--                                  // add	x24, x15, x9
+	STP  (R7, R22), 64(RSP)   // <--                                  // stp	x7, x22, [sp, #48]
+	STP  (R21, R25), 80(RSP)  // <--                                  // stp	x21, x25, [sp, #64]
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 56(RSP), R8          // <--                                  // ldr	x8, [sp, #40]
+	ADD  R9, R15, R14         // <--                                  // add	x14, x15, x9
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	MOVD 48(RSP), R8          // <--                                  // ldr	x8, [sp, #32]
+	ADD  R9, R15, R19         // <--                                  // add	x19, x15, x9
+	ADD  $7, R19, R11         // <--                                  // add	x11, x19, #7
+	ADD  R8<<1, R8, R9        // <--                                  // add	x9, x8, x8, lsl #1
+	ADD  R9, R15, R8          // <--                                  // add	x8, x15, x9
+	MOVD 40(RSP), R9          // <--                                  // ldr	x9, [sp, #24]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R30         // <--                                  // add	x30, x15, x9
+	MOVD 32(RSP), R9          // <--                                  // ldr	x9, [sp, #16]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R23         // <--                                  // add	x23, x15, x9
+	MOVD 176(RSP), R9         // <--                                  // ldr	x9, [sp, #160]
+	ADD  $10, R23, R17        // <--                                  // add	x17, x23, #10
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R1          // <--                                  // add	x1, x15, x9
+	MOVD 192(RSP), R9         // <--                                  // ldr	x9, [sp, #176]
+	MOVD R17, 248(RSP)        // <--                                  // str	x17, [sp, #232]
+	ADD  $11, R1, R16         // <--                                  // add	x16, x1, #11
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R0          // <--                                  // add	x0, x15, x9
+	MOVD 160(RSP), R9         // <--                                  // ldr	x9, [sp, #144]
+	ADD  $12, R0, R17         // <--                                  // add	x17, x0, #12
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R6          // <--                                  // add	x6, x15, x9
+	MOVD 168(RSP), R9         // <--                                  // ldr	x9, [sp, #152]
+	ADD  $13, R6, R26         // <--                                  // add	x26, x6, #13
+	STP  (R17, R16), 328(RSP) // <--                                  // stp	x17, x16, [sp, #312]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R4          // <--                                  // add	x4, x15, x9
+	MOVD 144(RSP), R9         // <--                                  // ldr	x9, [sp, #128]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	STP  (R6, R4), 168(RSP)   // <--                                  // stp	x6, x4, [sp, #152]
+	ADD  R9, R15, R16         // <--                                  // add	x16, x15, x9
+	MOVD 152(RSP), R9         // <--                                  // ldr	x9, [sp, #136]
+	STP  (R1, R0), 152(RSP)   // <--                                  // stp	x1, x0, [sp, #136]
+	ADD  $14, R4, R0          // <--                                  // add	x0, x4, #14
+	ADD  $15, R16, R1         // <--                                  // add	x1, x16, #15
+	ADD  $22, R7, R4          // <--                                  // add	x4, x7, #22
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R13         // <--                                  // add	x13, x15, x9
+	MOVD 128(RSP), R9         // <--                                  // ldr	x9, [sp, #112]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	STP  (R16, R13), 184(RSP) // <--                                  // stp	x16, x13, [sp, #168]
+	ADD  R9, R15, R12         // <--                                  // add	x12, x15, x9
+	MOVD 136(RSP), R9         // <--                                  // ldr	x9, [sp, #120]
+	ADD  $16, R13, R13        // <--                                  // add	x13, x13, #16
+	ADD  $27, R19, R16        // <--                                  // add	x16, x19, #27
+	STP  (R30, R23), 136(RSP) // <--                                  // stp	x30, x23, [sp, #120]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	MOVD R12, 200(RSP)        // <--                                  // str	x12, [sp, #184]
+	ADD  R9, R15, R3          // <--                                  // add	x3, x15, x9
+	MOVD 120(RSP), R9         // <--                                  // ldr	x9, [sp, #104]
+	MOVD R13, 344(RSP)        // <--                                  // str	x13, [sp, #328]
+	ADD  $18, R3, R20         // <--                                  // add	x20, x3, #18
+	ADD  $24, R25, R13        // <--                                  // add	x13, x25, #24
+	STP  (R19, R8), 120(RSP)  // <--                                  // stp	x19, x8, [sp, #104]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  R9, R15, R10         // <--                                  // add	x10, x15, x9
+	MOVD 112(RSP), R9         // <--                                  // ldr	x9, [sp, #96]
+	ADD  $19, R10, R5         // <--                                  // add	x5, x10, #19
+	STP  (R24, R14), 104(RSP) // <--                                  // stp	x24, x14, [sp, #88]
+	MOVD R13, 288(RSP)        // <--                                  // str	x13, [sp, #272]
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	STP  (R3, R10), 216(RSP)  // <--                                  // stp	x3, x10, [sp, #200]
+	ADD  R9, R15, R9          // <--                                  // add	x9, x15, x9
+	ADD  $2, R7, R13          // <--                                  // add	x13, x7, #2
+	ADD  $20, R9, R6          // <--                                  // add	x6, x9, #20
+	ADD  $23, R21, R3         // <--                                  // add	x3, x21, #23
+	ADD  $26, R14, R7         // <--                                  // add	x7, x14, #26
+	ADD  $30, R23, R10        // <--                                  // add	x10, x23, #30
+	ADD  $3, R21, R15         // <--                                  // add	x15, x21, #3
+	MOVD R9, 232(RSP)         // <--                                  // str	x9, [sp, #216]
+	ADD  $25, R24, R21        // <--                                  // add	x21, x24, #25
+	ADD  $28, R8, R9          // <--                                  // add	x9, x8, #28
+	MOVD R15, 360(RSP)        // <--                                  // str	x15, [sp, #344]
+	ADD  $4, R25, R15         // <--                                  // add	x15, x25, #4
+	MOVD R21, 304(RSP)        // <--                                  // str	x21, [sp, #288]
+	MOVD R15, 240(RSP)        // <--                                  // str	x15, [sp, #224]
+	ADD  $5, R24, R15         // <--                                  // add	x15, x24, #5
+	STP  (R15, R13), 256(RSP) // <--                                  // stp	x15, x13, [sp, #240]
+	ADD  $6, R14, R15         // <--                                  // add	x15, x14, #6
+	STP  (R15, R11), 272(RSP) // <--                                  // stp	x15, x11, [sp, #256]
+	ADD  $8, R8, R11          // <--                                  // add	x11, x8, #8
+	ADD  $21, R2, R15         // <--                                  // add	x15, x2, #21
+	ADD  $17, R12, R2         // <--                                  // add	x2, x12, #17
+	MOVD 352(RSP), R8         // <--                                  // ldr	x8, [sp, #336]
+	MOVD R11, 56(RSP)         // <--                                  // str	x11, [sp, #40]
+	ADD  $9, R30, R11         // <--                                  // add	x11, x30, #9
+	ADD  $29, R30, R30        // <--                                  // add	x30, x30, #29
+	STP  (R2, R15), 312(RSP)  // <--                                  // stp	x2, x15, [sp, #296]
+	MOVD R11, 48(RSP)         // <--                                  // str	x11, [sp, #32]
+	CBZ  R8, LBB16_11         // <--                                  // cbz	x8, .LBB16_11
+	MOVD R22, 296(RSP)        // <--                                  // str	x22, [sp, #280]
+	MOVD R7, R13              // <--                                  // mov	x13, x7
+	LDP  352(RSP), (R19, R24) // <--                                  // ldp	x19, x24, [sp, #336]
+	MOVD R5, R7               // <--                                  // mov	x7, x5
+	MOVD R0, R22              // <--                                  // mov	x22, x0
+	LDP  256(RSP), (R17, R25) // <--                                  // ldp	x17, x25, [sp, #240]
+	MOVD R9, R23              // <--                                  // mov	x23, x9
+	LDP  48(RSP), (R14, R2)   // <--                                  // ldp	x14, x2, [sp, #32]
+	LDP  240(RSP), (R5, R0)   // <--                                  // ldp	x5, x0, [sp, #224]
+	MOVD 208(RSP), R12        // <--                                  // ldr	x12, [sp, #192]
+	MOVD 272(RSP), R11        // <--                                  // ldr	x11, [sp, #256]
+
+LBB16_10:
+	STP    (R10, R30), 264(RSP) // <--                                  // stp	x10, x30, [sp, #248]
+	MOVD   336(RSP), R21        // <--                                  // ldr	x21, [sp, #320]
+	MOVD.P 8(R12), R30          // <--                                  // ldr	x30, [x12], #8
+	SUBS   $1, R19, R19         // <--                                  // subs	x19, x19, #1
+	STP    (R23, R16), 248(RSP) // <--                                  // stp	x23, x16, [sp, #232]
+	ADD    R21<<1, R21, R8      // <--                                  // add	x8, x21, x21, lsl #1
+	ADD    $1, R30, R9          // <--                                  // add	x9, x30, #1
+	ADD    $2, R30, R10         // <--                                  // add	x10, x30, #2
+	EOR    R25, R9, R9          // <--                                  // eor	x9, x9, x25
+	MOVD   R19, 352(RSP)        // <--                                  // str	x19, [sp, #336]
+	EOR    R24, R10, R10        // <--                                  // eor	x10, x10, x24
+	ADD    R8, R9, R19          // <--                                  // add	x19, x9, x8
+	MOVD   296(RSP), R8         // <--                                  // ldr	x8, [sp, #280]
+	ADD    R20<<2, R20, R9      // <--                                  // add	x9, x20, x20, lsl #2
+	ADD    R9, R10, R9          // <--                                  // add	x9, x10, x9
+	ADD    $5, R30, R10         // <--                                  // add	x10, x30, #5
+	ADD    $12, R30, R15        // <--                                  // add	x15, x30, #12
+	MOVD   R13, R25             // <--                                  // mov	x25, x13
+	EOR    R8, R30, R8          // <--                                  // eor	x8, x30, x8
+	EOR    R26, R15, R26        // <--                                  // eor	x26, x15, x26
+	MOVD   R9, 360(RSP)         // <--                                  // str	x9, [sp, #344]
+	ADD    R5, R8, R23          // <--                                  // add	x23, x8, x5
+	ADD    $3, R30, R8          // <--                                  // add	x8, x30, #3
+	ADD    $4, R30, R9          // <--                                  // add	x9, x30, #4
+	EOR    R5, R8, R16          // <--                                  // eor	x16, x8, x5
+	EOR    R17, R9, R8          // <--                                  // eor	x8, x9, x17
+	ADD    R19<<3, R19, R9      // <--                                  // add	x9, x19, x19, lsl #3
+	MOVW   $21, R15             // <--                                  // mov	w15, #21
+	ADD    R8, R9, R24          // <--                                  // add	x24, x9, x8
+	EOR    R11, R10, R8         // <--                                  // eor	x8, x10, x11
+	ADD    $7, R30, R10         // <--                                  // add	x10, x30, #7
+	MOVD   280(RSP), R11        // <--                                  // ldr	x11, [sp, #264]
+	EOR    R2, R10, R17         // <--                                  // eor	x17, x10, x2
+	MOVW   $11, R10             // <--                                  // mov	w10, #11
+	ADD    $6, R30, R9          // <--                                  // add	x9, x30, #6
+	EOR    R11, R9, R9          // <--                                  // eor	x9, x9, x11
+	MOVD   R14, R11             // <--                                  // mov	x11, x14
+	MADD   R10, R8, R14, R14    // <--                                  // madd	x14, x14, x10, x8
+	ADD    $8, R30, R8          // <--                                  // add	x8, x30, #8
+	EOR    R11, R8, R8          // <--                                  // eor	x8, x8, x11
+	MOVD   328(RSP), R11        // <--                                  // ldr	x11, [sp, #312]
+	ADD    $11, R30, R10        // <--                                  // add	x10, x30, #11
+	MOVD   R8, 240(RSP)         // <--                                  // str	x8, [sp, #224]
+	ADD    $9, R30, R8          // <--                                  // add	x8, x30, #9
+	EOR    R0, R8, R5           // <--                                  // eor	x5, x8, x0
+	ADD    $10, R30, R8         // <--                                  // add	x8, x30, #10
+	EOR    R21, R8, R8          // <--                                  // eor	x8, x8, x21
+	EOR    R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	MADD   R15, R8, R22, R8     // <--                                  // madd	x8, x22, x15, x8
+	ADD    $14, R30, R15        // <--                                  // add	x15, x30, #14
+	MOVD   344(RSP), R11        // <--                                  // ldr	x11, [sp, #328]
+	EOR    R1, R15, R1          // <--                                  // eor	x1, x15, x1
+	MOVW   $13, R15             // <--                                  // mov	w15, #13
+	ADD    $16, R30, R0         // <--                                  // add	x0, x30, #16
+	MADD   R15, R9, R11, R15    // <--                                  // madd	x15, x11, x15, x9
+	ADD    $15, R30, R9         // <--                                  // add	x9, x30, #15
+	EOR    R11, R9, R9          // <--                                  // eor	x9, x9, x11
+	MOVD   R8, 336(RSP)         // <--                                  // str	x8, [sp, #320]
+	LDP    304(RSP), (R11, R2)  // <--                                  // ldp	x11, x2, [sp, #288]
+	ADD    $13, R30, R8         // <--                                  // add	x8, x30, #13
+	SUB    R7, R9, R9           // <--                                  // sub	x9, x9, x7
+	EOR    R22, R8, R8          // <--                                  // eor	x8, x8, x22
+	MOVD   R15, 280(RSP)        // <--                                  // str	x15, [sp, #264]
+	ADD    R7<<5, R9, R9        // <--                                  // add	x9, x9, x7, lsl #5
+	EOR    R2, R0, R0           // <--                                  // eor	x0, x0, x2
+	ADD    R13<<5, R13, R2      // <--                                  // add	x2, x13, x13, lsl #5
+	ADD    R2, R0, R21          // <--                                  // add	x21, x0, x2
+	ADD    $17, R30, R0         // <--                                  // add	x0, x30, #17
+	EOR    R20, R0, R20         // <--                                  // eor	x20, x0, x20
+	ADD    $19, R30, R0         // <--                                  // add	x0, x30, #19
+	MOVD   320(RSP), R2         // <--                                  // ldr	x2, [sp, #304]
+	EOR    R6, R0, R6           // <--                                  // eor	x6, x0, x6
+	MOVW   $23, R0              // <--                                  // mov	w0, #23
+	MOVD   288(RSP), R13        // <--                                  // ldr	x13, [sp, #272]
+	MOVD   R9, 344(RSP)         // <--                                  // str	x9, [sp, #328]
+	ADD    $18, R30, R9         // <--                                  // add	x9, x30, #18
+	MADD   R0, R10, R2, R22     // <--                                  // madd	x22, x2, x0, x10
+	ADD    $21, R30, R0         // <--                                  // add	x0, x30, #21
+	ADD    $20, R30, R10        // <--                                  // add	x10, x30, #20
+	EOR    R4, R0, R4           // <--                                  // eor	x4, x0, x4
+	SUB    R3, R17, R0          // <--                                  // sub	x0, x17, x3
+	MOVW   $41, R17             // <--                                  // mov	w17, #41
+	EOR    R2, R10, R10         // <--                                  // eor	x10, x10, x2
+	ADD    R3<<4, R0, R2        // <--                                  // add	x2, x0, x3, lsl #4
+	MADD   R17, R10, R13, R10   // <--                                  // madd	x10, x13, x17, x10
+	SUB    R11, R16, R17        // <--                                  // sub	x17, x16, x11
+	EOR    R7, R9, R9           // <--                                  // eor	x9, x9, x7
+	ADD    $22, R30, R7         // <--                                  // add	x7, x30, #22
+	EOR    R3, R7, R3           // <--                                  // eor	x3, x7, x3
+	STP    (R10, R22), 320(RSP) // <--                                  // stp	x10, x22, [sp, #304]
+	ADD    $23, R30, R10        // <--                                  // add	x10, x30, #23
+	EOR    R13, R10, R10        // <--                                  // eor	x10, x10, x13
+	MOVW   $19, R13             // <--                                  // mov	w13, #19
+	MADD   R13, R5, R15, R0     // <--                                  // madd	x0, x15, x13, x5
+	MOVD   248(RSP), R15        // <--                                  // ldr	x15, [sp, #232]
+	MOVW   $25, R13             // <--                                  // mov	w13, #25
+	ADD    R11<<3, R17, R5      // <--                                  // add	x5, x17, x11, lsl #3
+	MOVD   R24, R17             // <--                                  // mov	x17, x24
+	MADD   R13, R26, R15, R26   // <--                                  // madd	x26, x15, x13, x26
+	MOVW   $27, R13             // <--                                  // mov	w13, #27
+	MADD   R13, R8, R24, R13    // <--                                  // madd	x13, x24, x13, x8
+	MOVW   $29, R8              // <--                                  // mov	w8, #29
+	MOVD   360(RSP), R24        // <--                                  // ldr	x24, [sp, #344]
+	MADD   R8, R1, R22, R1      // <--                                  // madd	x1, x22, x8, x1
+	MOVD   R13, R22             // <--                                  // mov	x22, x13
+	MOVW   $35, R13             // <--                                  // mov	w13, #35
+	ADD    $24, R30, R8         // <--                                  // add	x8, x30, #24
+	EOR    R11, R8, R8          // <--                                  // eor	x8, x8, x11
+	MOVW   $43, R11             // <--                                  // mov	w11, #43
+	MADD   R13, R20, R24, R20   // <--                                  // madd	x20, x24, x13, x20
+	MOVW   $37, R13             // <--                                  // mov	w13, #37
+	MADD   R11, R4, R23, R4     // <--                                  // madd	x4, x23, x11, x4
+	MOVD   256(RSP), R11        // <--                                  // ldr	x11, [sp, #240]
+	MADD   R13, R9, R0, R7      // <--                                  // madd	x7, x0, x13, x9
+	MOVW   $39, R13             // <--                                  // mov	w13, #39
+	ADD    $25, R30, R9         // <--                                  // add	x9, x30, #25
+	MADD   R13, R6, R21, R6     // <--                                  // madd	x6, x21, x13, x6
+	ADD    $26, R30, R13        // <--                                  // add	x13, x30, #26
+	EOR    R11, R13, R16        // <--                                  // eor	x16, x13, x11
+	MOVW   $45, R11             // <--                                  // mov	w11, #45
+	EOR    R25, R9, R9          // <--                                  // eor	x9, x9, x25
+	MOVD   R19, R25             // <--                                  // mov	x25, x19
+	MADD   R11, R3, R2, R3      // <--                                  // madd	x3, x2, x11, x3
+	MOVW   $47, R11             // <--                                  // mov	w11, #47
+	MOVD   352(RSP), R19        // <--                                  // ldr	x19, [sp, #336]
+	MADD   R11, R10, R1, R10    // <--                                  // madd	x10, x1, x11, x10
+	MOVW   $49, R11             // <--                                  // mov	w11, #49
+	MADD   R11, R8, R4, R8      // <--                                  // madd	x8, x4, x11, x8
+	MOVD   272(RSP), R11        // <--                                  // ldr	x11, [sp, #256]
+	STP    (R10, R23), 288(RSP) // <--                                  // stp	x10, x23, [sp, #272]
+	ADD    $27, R30, R10        // <--                                  // add	x10, x30, #27
+	EOR    R15, R10, R10        // <--                                  // eor	x10, x10, x15
+	STP    (R8, R21), 304(RSP)  // <--                                  // stp	x8, x21, [sp, #288]
+	MOVW   $51, R8              // <--                                  // mov	w8, #51
+	MADD   R8, R9, R11, R13     // <--                                  // madd	x13, x11, x8, x9
+	MOVW   $53, R9              // <--                                  // mov	w9, #53
+	ADD    $28, R30, R8         // <--                                  // add	x8, x30, #28
+	MADD   R9, R16, R14, R16    // <--                                  // madd	x16, x14, x9, x16
+	MOVW   $55, R9              // <--                                  // mov	w9, #55
+	EOR    R11, R8, R8          // <--                                  // eor	x8, x8, x11
+	MOVD   R14, R11             // <--                                  // mov	x11, x14
+	MADD   R9, R10, R26, R23    // <--                                  // madd	x23, x26, x9, x10
+	MOVW   $57, R10             // <--                                  // mov	w10, #57
+	ADD    $29, R30, R9         // <--                                  // add	x9, x30, #29
+	MADD   R10, R8, R6, R30     // <--                                  // madd	x30, x6, x10, x8
+	MOVD   264(RSP), R10        // <--                                  // ldr	x10, [sp, #248]
+	EOR    R10, R9, R8          // <--                                  // eor	x8, x9, x10
+	ADD    R10<<4, R10, R9      // <--                                  // add	x9, x10, x10, lsl #4
+	MOVW   $59, R10             // <--                                  // mov	w10, #59
+	MADD   R10, R8, R16, R10    // <--                                  // madd	x10, x16, x10, x8
+	MOVD   240(RSP), R8         // <--                                  // ldr	x8, [sp, #224]
+	ADD    R9, R8, R14          // <--                                  // add	x14, x8, x9
+	BNE    LBB16_10             // <--                                  // b.ne	.LBB16_10
+	JMP    LBB16_12             // <--                                  // b	.LBB16_12
+
+LBB16_11:
+	MOVD R22, 296(RSP)        // <--                                  // str	x22, [sp, #280]
+	MOVD R7, R13              // <--                                  // mov	x13, x7
+	LDP  256(RSP), (R17, R25) // <--                                  // ldp	x17, x25, [sp, #240]
+	MOVD R5, R7               // <--                                  // mov	x7, x5
+	MOVD R0, R22              // <--                                  // mov	x22, x0
+	LDP  48(RSP), (R14, R2)   // <--                                  // ldp	x14, x2, [sp, #32]
+	MOVD R9, R23              // <--                                  // mov	x23, x9
+	LDP  240(RSP), (R5, R0)   // <--                                  // ldp	x5, x0, [sp, #224]
+	MOVD 360(RSP), R24        // <--                                  // ldr	x24, [sp, #344]
+	MOVD 272(RSP), R11        // <--                                  // ldr	x11, [sp, #256]
+
+LBB16_12:
+	MOVD 296(RSP), R8         // <--                                  // ldr	x8, [sp, #280]
+	EOR  R5, R25, R21         // <--                                  // eor	x21, x25, x5
+	EOR  R11, R21, R21        // <--                                  // eor	x21, x21, x11
+	EOR  R14, R2, R19         // <--                                  // eor	x19, x2, x14
+	EOR  R0, R19, R5          // <--                                  // eor	x5, x19, x0
+	EOR  R16, R13, R14        // <--                                  // eor	x14, x13, x16
+	EOR  R24, R8, R8          // <--                                  // eor	x8, x8, x24
+	EOR  R23, R14, R12        // <--                                  // eor	x12, x14, x23
+	EOR  R17, R8, R9          // <--                                  // eor	x9, x8, x17
+	MOVD 280(RSP), R8         // <--                                  // ldr	x8, [sp, #264]
+	LDP  104(RSP), (R13, R14) // <--                                  // ldp	x13, x14, [sp, #88]
+	EOR  R8, R21, R8          // <--                                  // eor	x8, x21, x8
+	MOVD 232(RSP), R21        // <--                                  // ldr	x21, [sp, #216]
+	EOR  R9, R8, R8           // <--                                  // eor	x8, x8, x9
+	EOR  R5, R8, R8           // <--                                  // eor	x8, x8, x5
+	ADD  R13<<1, R13, R13     // <--                                  // add	x13, x13, x13, lsl #1
+	EOR  R1, R8, R15          // <--                                  // eor	x15, x8, x1
+	MOVD 344(RSP), R8         // <--                                  // ldr	x8, [sp, #328]
+	LDP  328(RSP), (R11, R9)  // <--                                  // ldp	x11, x9, [sp, #312]
+	ADD  R14<<1, R14, R14     // <--                                  // add	x14, x14, x14, lsl #1
+	ADD  R21<<1, R21, R21     // <--                                  // add	x21, x21, x21, lsl #1
+	EOR  R8, R15, R15         // <--                                  // eor	x15, x15, x8
+	MOVD 312(RSP), R8         // <--                                  // ldr	x8, [sp, #296]
+	LDP  152(RSP), (R1, R2)   // <--                                  // ldp	x1, x2, [sp, #136]
+	EOR  R11, R9, R5          // <--                                  // eor	x5, x9, x11
+	EOR  R20, R8, R9          // <--                                  // eor	x9, x8, x20
+	MOVD 320(RSP), R8         // <--                                  // ldr	x8, [sp, #304]
+	EOR  R26, R5, R5          // <--                                  // eor	x5, x5, x26
+	MOVD 288(RSP), R11        // <--                                  // ldr	x11, [sp, #272]
+	EOR  R22, R5, R0          // <--                                  // eor	x0, x5, x22
+	EOR  R0, R15, R15         // <--                                  // eor	x15, x15, x0
+	EOR  R7, R9, R9           // <--                                  // eor	x9, x9, x7
+	EOR  R8, R6, R8           // <--                                  // eor	x8, x6, x8
+	EOR  R9, R15, R9          // <--                                  // eor	x9, x15, x9
+	EOR  R4, R8, R8           // <--                                  // eor	x8, x8, x4
+	ADD  R1<<1, R1, R1        // <--                                  // add	x1, x1, x1, lsl #1
+	EOR  R3, R8, R8           // <--                                  // eor	x8, x8, x3
+	ADD  R2<<1, R2, R2        // <--                                  // add	x2, x2, x2, lsl #1
+	EOR  R11, R8, R8          // <--                                  // eor	x8, x8, x11
+	MOVD 304(RSP), R11        // <--                                  // ldr	x11, [sp, #288]
+	LDP  136(RSP), (R17, R0)  // <--                                  // ldp	x17, x0, [sp, #120]
+	EOR  R11, R8, R8          // <--                                  // eor	x8, x8, x11
+	EOR  R30, R12, R11        // <--                                  // eor	x11, x12, x30
+	EOR  R8, R9, R8           // <--                                  // eor	x8, x9, x8
+	EOR  R10, R11, R9         // <--                                  // eor	x9, x11, x10
+	EOR  R9, R8, R8           // <--                                  // eor	x8, x8, x9
+	MOVD 80(RSP), R11         // <--                                  // ldr	x11, [sp, #64]
+	LDP  88(RSP), (R12, R9)   // <--                                  // ldp	x12, x9, [sp, #72]
+	ADD  R17<<1, R17, R17     // <--                                  // add	x17, x17, x17, lsl #1
+	ADD  R0<<1, R0, R0        // <--                                  // add	x0, x0, x0, lsl #1
+	LDP  120(RSP), (R15, R16) // <--                                  // ldp	x15, x16, [sp, #104]
+	ADD  R11<<1, R11, R11     // <--                                  // add	x11, x11, x11, lsl #1
+	LDP  168(RSP), (R3, R4)   // <--                                  // ldp	x3, x4, [sp, #152]
+	ADD  R9, R8, R8           // <--                                  // add	x8, x8, x9
+	ADD  R12<<1, R12, R12     // <--                                  // add	x12, x12, x12, lsl #1
+	LDP  64(RSP), (R10, R9)   // <--                                  // ldp	x10, x9, [sp, #48]
+	ADD  R8, R11, R11         // <--                                  // add	x11, x11, x8
+	ADD  R8, R12, R12         // <--                                  // add	x12, x12, x8
+	LDP  216(RSP), (R19, R20) // <--                                  // ldp	x19, x20, [sp, #200]
+	ADD  R8, R13, R13         // <--                                  // add	x13, x13, x8
+	ADD  R15<<1, R15, R15     // <--                                  // add	x15, x15, x15, lsl #1
+	ADD  R10<<1, R10, R10     // <--                                  // add	x10, x10, x10, lsl #1
+	ADD  $5, R11, R11         // <--                                  // add	x11, x11, #5
+	ADD  R8, R10, R10         // <--                                  // add	x10, x10, x8
+	ADD  $5, R12, R12         // <--                                  // add	x12, x12, #5
+	LDP  184(RSP), (R5, R6)   // <--                                  // ldp	x5, x6, [sp, #168]
+	ADD  $5, R10, R10         // <--                                  // add	x10, x10, #5
+	ADD  $5, R13, R13         // <--                                  // add	x13, x13, #5
+	ADD  R8, R14, R14         // <--                                  // add	x14, x14, x8
+	ADD  R8, R15, R15         // <--                                  // add	x15, x15, x8
+	ADD  R16<<1, R16, R16     // <--                                  // add	x16, x16, x16, lsl #1
+	ADD  R8, R17, R17         // <--                                  // add	x17, x17, x8
+	ADD  R8, R0, R0           // <--                                  // add	x0, x0, x8
+	ADD  $5, R14, R14         // <--                                  // add	x14, x14, #5
+	ADD  $5, R15, R15         // <--                                  // add	x15, x15, #5
+	ADD  R8, R16, R16         // <--                                  // add	x16, x16, x8
+	ADD  $5, R17, R17         // <--                                  // add	x17, x17, #5
+	ADD  $5, R0, R0           // <--                                  // add	x0, x0, #5
+	ADD  R8, R1, R1           // <--                                  // add	x1, x1, x8
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R13, R12, R11        // <--                                  // eor	x11, x12, x13
+	ADD  $5, R16, R16         // <--                                  // add	x16, x16, #5
+	ADD  $5, R1, R1           // <--                                  // add	x1, x1, #5
+	ADD  R8, R2, R2           // <--                                  // add	x2, x2, x8
+	ADD  R3<<1, R3, R3        // <--                                  // add	x3, x3, x3, lsl #1
+	ADD  R4<<1, R4, R4        // <--                                  // add	x4, x4, x4, lsl #1
+	MOVD 200(RSP), R7         // <--                                  // ldr	x7, [sp, #184]
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R15, R14, R11        // <--                                  // eor	x11, x14, x15
+	EOR  R0, R17, R13         // <--                                  // eor	x13, x17, x0
+	ADD  $5, R2, R2           // <--                                  // add	x2, x2, #5
+	ADD  R8, R3, R3           // <--                                  // add	x3, x3, x8
+	ADD  R8, R4, R4           // <--                                  // add	x4, x4, x8
+	ADD  R5<<1, R5, R5        // <--                                  // add	x5, x5, x5, lsl #1
+	ADD  R19<<1, R19, R19     // <--                                  // add	x19, x19, x19, lsl #1
+	ADD  R20<<1, R20, R20     // <--                                  // add	x20, x20, x20, lsl #1
+	EOR  R16, R11, R11        // <--                                  // eor	x11, x11, x16
+	EOR  R1, R13, R13         // <--                                  // eor	x13, x13, x1
+	ADD  $5, R3, R3           // <--                                  // add	x3, x3, #5
+	ADD  $5, R4, R4           // <--                                  // add	x4, x4, #5
+	ADD  R8, R5, R5           // <--                                  // add	x5, x5, x8
+	ADD  R6<<1, R6, R6        // <--                                  // add	x6, x6, x6, lsl #1
+	ADD  R8, R19, R19         // <--                                  // add	x19, x19, x8
+	ADD  R8, R20, R20         // <--                                  // add	x20, x20, x8
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R2, R13, R11         // <--                                  // eor	x11, x13, x2
+	ADD  R9<<1, R9, R9        // <--                                  // add	x9, x9, x9, lsl #1
+	ADD  $5, R5, R5           // <--                                  // add	x5, x5, #5
+	ADD  R8, R6, R6           // <--                                  // add	x6, x6, x8
+	ADD  R7<<1, R7, R7        // <--                                  // add	x7, x7, x7, lsl #1
+	ADD  $5, R19, R19         // <--                                  // add	x19, x19, #5
+	ADD  $5, R20, R20         // <--                                  // add	x20, x20, #5
+	ADD  R8, R21, R21         // <--                                  // add	x21, x21, x8
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R4, R3, R11          // <--                                  // eor	x11, x3, x4
+	ADD  R9, R8, R9           // <--                                  // add	x9, x8, x9
+	ADD  $5, R6, R6           // <--                                  // add	x6, x6, #5
+	ADD  R8, R7, R7           // <--                                  // add	x7, x7, x8
+	ADD  $5, R21, R12         // <--                                  // add	x12, x21, #5
+	EOR  R5, R11, R11         // <--                                  // eor	x11, x11, x5
+	EOR  R20, R19, R13        // <--                                  // eor	x13, x19, x20
+	ADD  $2, R9, R9           // <--                                  // add	x9, x9, #2
+	ADD  $5, R7, R7           // <--                                  // add	x7, x7, #5
+	EOR  R6, R11, R11         // <--                                  // eor	x11, x11, x6
+	EOR  R12, R13, R12        // <--                                  // eor	x12, x13, x12
+	EOR  R7, R11, R11         // <--                                  // eor	x11, x11, x7
+	EOR  R9, R12, R9          // <--                                  // eor	x9, x12, x9
+	EOR  R11, R10, R10        // <--                                  // eor	x10, x10, x11
+	EOR  R8, R9, R8           // <--                                  // eor	x8, x9, x8
+	EOR  R8, R10, R0          // <--                                  // eor	x0, x10, x8
+	NOP                       // (skipped)                            // mov	sp, x29
+	NOP                       // (skipped)                            // ldp	x20, x19, [sp, #64]
+	NOP                       // (skipped)                            // ldp	x22, x21, [sp, #48]
+	NOP                       // (skipped)                            // ldp	x24, x23, [sp, #32]
+	NOP                       // (skipped)                            // ldp	x26, x25, [sp, #16]
+	LDP  368(RSP), (R29, R30) // <--                                  // ldp	x29, x30, [sp], #80
+	MOVD R0, ret+32(FP)       // <--
+	RET                       // <--                                  // ret
