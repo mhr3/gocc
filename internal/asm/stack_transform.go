@@ -136,6 +136,13 @@ type ArchStackInfo interface {
 
 	// WritesRegister reports whether any of lines[from:to] may modify reg.
 	WritesRegister(lines []Line, from, to int, reg string) bool
+
+	// ClassifyFlow classifies the control-flow effect of line against labelAt.
+	ClassifyFlow(line Line, labelAt map[string]int) (flowKind, int)
+
+	// RegisterMatcher returns a predicate matching compiler assembly text that
+	// mentions reg (or reg2, if non-empty) under any of its names.
+	RegisterMatcher(reg, reg2 string) func(string) bool
 }
 
 // amd64StackInfo implements ArchStackInfo for AMD64
@@ -192,7 +199,6 @@ func (a *amd64StackInfo) WritesRegister(lines []Line, from, to int, reg string) 
 	}
 	return false
 }
-
 func (a *amd64StackInfo) IsCalleeSaved(reg string) bool {
 	switch strings.ToLower(reg) {
 	case "rbp", "rbx", "r12", "r13", "r14", "r15",
@@ -200,6 +206,57 @@ func (a *amd64StackInfo) IsCalleeSaved(reg string) bool {
 		return true
 	}
 	return false
+}
+
+func (a *amd64StackInfo) RegisterMatcher(reg, reg2 string) func(string) bool {
+	ref1 := amd64RegisterRef(reg)
+	var ref2 *regexp.Regexp
+	if reg2 != "" {
+		ref2 = amd64RegisterRef(reg2)
+	}
+	return func(assembly string) bool {
+		lower := strings.ToLower(assembly)
+		return ref1.MatchString(lower) || (ref2 != nil && ref2.MatchString(lower))
+	}
+}
+
+func (a *amd64StackInfo) ClassifyFlow(line Line, labelAt map[string]int) (flowKind, int) {
+	if _, ok := BranchTarget(line); ok {
+		if strings.HasPrefix(line.Disassembled, "JMP ") {
+			return flowEnd, -1
+		}
+		return flowCall, -1
+	}
+	fields := strings.Fields(line.Assembly)
+	if len(fields) == 0 {
+		return flowFallthrough, -1
+	}
+	op := strings.ToLower(fields[0])
+	switch {
+	case op == "ret" || op == "retq" || op == "retn" || op == "rep" && len(fields) > 1 && strings.ToLower(fields[1]) == "ret":
+		return flowEnd, -1
+	case op == "call" || op == "callq":
+		return flowCall, -1
+	case op == "ud2" || op == "int3":
+		return flowIndirect, -1
+	case op == "jmp" || op == "jmpq":
+		target := strings.TrimLeft(fields[len(fields)-1], ".")
+		if at, ok := labelAt[target]; ok {
+			return flowJump, at
+		}
+		// Indirect jump (register, memory operand, or explicit '*' / ptr).
+		if len(fields) > 2 || strings.ContainsAny(target, "*[]") || amd64IsRegName(target) {
+			return flowIndirect, -1
+		}
+		// Unconditional jump to an external symbol (tail call).
+		return flowEnd, -1
+	case strings.HasPrefix(op, "j") || strings.HasPrefix(op, "loop"):
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
+			return flowCondBranch, at
+		}
+		return flowCondBranch, -1
+	}
+	return flowFallthrough, -1
 }
 
 // amd64AlignedToUnaligned maps aligned SIMD instructions to unaligned equivalents
@@ -303,15 +360,15 @@ func (a *amd64StackInfo) ParseStackOp(idx int, line Line) *StackOp {
 		}
 		switch mem.Base {
 		case x86asm.RBP:
-			// lea rsp, [rbp - N]: frame teardown variant
-			return &StackOp{Kind: StackOpFrameTeardown, Reg: "rbp", LineIndex: idx}
+			// lea rsp, [rbp - N]: frame teardown variant. Offset carries mem.Disp
+			// (negative when restoring below rbp, e.g. -40).
+			return &StackOp{Kind: StackOpFrameTeardown, Reg: "rbp", Offset: int(mem.Disp), LineIndex: idx}
 		case x86asm.RSP:
 			if mem.Disp < 0 {
 				return &StackOp{Kind: StackOpAlloc, Immediate: -mem.Disp, LineIndex: idx}
 			}
 			return &StackOp{Kind: StackOpDealloc, Immediate: mem.Disp, LineIndex: idx}
 		}
-		return unsupported
 	}
 
 	// Any other instruction that writes RSP cannot be mapped onto a fixed Go frame.
@@ -391,6 +448,56 @@ func (a *arm64StackInfo) IsCalleeSaved(reg string) bool {
 		return true
 	}
 	return false
+}
+func (a *arm64StackInfo) RegisterMatcher(reg, reg2 string) func(string) bool {
+	ref1, vec1 := arm64RegisterRef(reg)
+	var ref2 *regexp.Regexp
+	var vec2 bool
+	if reg2 != "" {
+		ref2, vec2 = arm64RegisterRef(reg2)
+	}
+	return func(assembly string) bool {
+		lower := strings.ToLower(assembly)
+		if ref1.MatchString(lower) || (vec1 && arm64RegisterList.MatchString(lower)) {
+			return true
+		}
+		return ref2 != nil && (ref2.MatchString(lower) || (vec2 && arm64RegisterList.MatchString(lower)))
+	}
+}
+
+func (a *arm64StackInfo) ClassifyFlow(line Line, labelAt map[string]int) (flowKind, int) {
+	if _, ok := BranchTarget(line); ok {
+		if strings.HasPrefix(line.Disassembled, "JMP ") {
+			return flowEnd, -1
+		}
+		return flowCall, -1
+	}
+	fields := strings.Fields(line.Assembly)
+	if len(fields) == 0 {
+		return flowFallthrough, -1
+	}
+	op := strings.ToLower(fields[0])
+	switch {
+	case op == "ret" || strings.HasPrefix(op, "retaa") || strings.HasPrefix(op, "retab"):
+		return flowEnd, -1
+	case op == "bl" || strings.HasPrefix(op, "blr"):
+		return flowCall, -1
+	case op == "br" || strings.HasPrefix(op, "braa") || strings.HasPrefix(op, "brab") ||
+		strings.HasPrefix(op, "brk"):
+		return flowIndirect, -1
+	case op == "b" || op == "b.al" || op == "b.nv":
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
+			return flowJump, at
+		}
+		// Unconditional branch to a symbol outside this function (tail call).
+		return flowEnd, -1
+	case strings.HasPrefix(op, "b.") || op == "cbz" || op == "cbnz" || op == "tbz" || op == "tbnz":
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
+			return flowCondBranch, at
+		}
+		return flowCondBranch, -1
+	}
+	return flowFallthrough, -1
 }
 
 func (a *arm64StackInfo) ToUnalignedInsn(insn string) *string {
@@ -709,27 +816,45 @@ func arm64RegisterRef(reg string) (ref *regexp.Regexp, vector bool) {
 	}
 }
 
-// arm64RegisterMatcher returns a predicate matching compiler assembly text
-// that mentions reg (or reg2, if non-empty) under any of its names or via a
-// vector register range.
-func arm64RegisterMatcher(reg, reg2 string) func(string) bool {
-	ref1, vec1 := arm64RegisterRef(reg)
-	var ref2 *regexp.Regexp
-	var vec2 bool
-	if reg2 != "" {
-		ref2, vec2 = arm64RegisterRef(reg2)
+// amd64RegisterRef returns a regex matching any view of an x86-64 register
+// in Intel-syntax compiler assembly text (e.g. rbx/ebx/bx/bl/bh, r12/r12d/r12w/r12b).
+func amd64RegisterRef(reg string) *regexp.Regexp {
+	reg = strings.ToLower(reg)
+	switch reg {
+	case "rax", "eax", "ax", "al", "ah":
+		return regexp.MustCompile(`\b(?:rax|eax|ax|al|ah)\b`)
+	case "rbx", "ebx", "bx", "bl", "bh":
+		return regexp.MustCompile(`\b(?:rbx|ebx|bx|bl|bh)\b`)
+	case "rcx", "ecx", "cx", "cl", "ch":
+		return regexp.MustCompile(`\b(?:rcx|ecx|cx|cl|ch)\b`)
+	case "rdx", "edx", "dx", "dl", "dh":
+		return regexp.MustCompile(`\b(?:rdx|edx|dx|dl|dh)\b`)
+	case "rsi", "esi", "si", "sil":
+		return regexp.MustCompile(`\b(?:rsi|esi|si|sil)\b`)
+	case "rdi", "edi", "di", "dil":
+		return regexp.MustCompile(`\b(?:rdi|edi|di|dil)\b`)
+	case "rbp", "ebp", "bp", "bpl":
+		return regexp.MustCompile(`\b(?:rbp|ebp|bp|bpl)\b`)
+	case "rsp", "esp", "sp", "spl":
+		return regexp.MustCompile(`\b(?:rsp|esp|sp|spl)\b`)
 	}
-	return func(assembly string) bool {
-		lower := strings.ToLower(assembly)
-		if ref1.MatchString(lower) || (vec1 && arm64RegisterList.MatchString(lower)) {
-			return true
+	if strings.HasPrefix(reg, "r") {
+		base := strings.TrimRight(reg, "dwb")
+		if len(base) >= 2 && base[1] >= '0' && base[1] <= '9' {
+			return regexp.MustCompile(`\b` + base + `[dwb]?\b`)
 		}
-		return ref2 != nil && (ref2.MatchString(lower) || (vec2 && arm64RegisterList.MatchString(lower)))
 	}
+	return regexp.MustCompile(`\b` + regexp.QuoteMeta(reg) + `\b`)
 }
 
-// arm64LabelMap indexes local labels in lines (without leading dots).
-func arm64LabelMap(lines []Line) map[string]int {
+var amd64GPRegName = regexp.MustCompile(`^(?:r(?:[a-d]x|[sb]p|[sd]i|[89]|1[0-5])[dwb]?|e(?:[a-d]x|[sb]p|[sd]i)|[a-d][xlh]|[sb]pl?|[sd]il?)$`)
+
+func amd64IsRegName(s string) bool {
+	return amd64GPRegName.MatchString(s)
+}
+
+// labelMap indexes local labels in lines (without leading dots).
+func labelMap(lines []Line) map[string]int {
 	labelAt := make(map[string]int)
 	for i, line := range lines {
 		for _, label := range line.Labels {
@@ -739,246 +864,39 @@ func arm64LabelMap(lines []Line) map[string]int {
 	return labelAt
 }
 
-type arm64FlowKind int
+type flowKind int
 
 const (
-	arm64FlowFallthrough arm64FlowKind = iota
-	arm64FlowJump                      // unconditional branch to a local label
-	arm64FlowCondBranch                // conditional branch to a local label (also falls through)
-	arm64FlowEnd                       // ret or tail call (function ends here)
-	arm64FlowCall                      // direct call (falls through, clobbers/consumes ABI regs)
-	arm64FlowIndirect                  // indirect branch or trap (cannot follow statically)
+	flowFallthrough flowKind = iota
+	flowJump                 // unconditional branch to a local label
+	flowCondBranch           // conditional branch to a local label (also falls through)
+	flowEnd                  // ret or tail call (function ends here)
+	flowCall                 // direct call (falls through, clobbers caller-saved regs)
+	flowIndirect             // indirect branch or trap (cannot follow statically)
 )
 
-// arm64ClassifyFlow classifies the control-flow effect of one arm64 line.
-// When kind is arm64FlowJump or arm64FlowCondBranch, target is the local label
-// index (or -1 if the label is not defined in lines).
-func arm64ClassifyFlow(line Line, labelAt map[string]int) (kind arm64FlowKind, target int) {
-	if _, ok := BranchTarget(line); ok {
-		if strings.HasPrefix(line.Disassembled, "JMP ") {
-			return arm64FlowEnd, -1
-		}
-		return arm64FlowCall, -1
-	}
-	fields := strings.Fields(line.Assembly)
-	if len(fields) == 0 {
-		return arm64FlowFallthrough, -1
-	}
-	op := strings.ToLower(fields[0])
-	switch {
-	case op == "ret" || strings.HasPrefix(op, "retaa") || strings.HasPrefix(op, "retab"):
-		return arm64FlowEnd, -1
-	case op == "bl" || strings.HasPrefix(op, "blr"):
-		return arm64FlowCall, -1
-	case op == "br" || strings.HasPrefix(op, "braa") || strings.HasPrefix(op, "brab") ||
-		strings.HasPrefix(op, "brk"):
-		return arm64FlowIndirect, -1
-	case op == "b" || op == "b.al" || op == "b.nv":
-		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
-			return arm64FlowJump, at
-		}
-		// Unconditional branch to a symbol outside this function (tail call).
-		return arm64FlowEnd, -1
-	case strings.HasPrefix(op, "b.") || op == "cbz" || op == "cbnz" || op == "tbz" || op == "tbnz":
-		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
-			return arm64FlowCondBranch, at
-		}
-		return arm64FlowCondBranch, -1
-	}
-	return arm64FlowFallthrough, -1
-}
-
-// arm64ComputeStackDepths walks the control-flow graph of an arm64 function
-// starting from line 0 at depth 0, returning the SP displacement below entry
-// at the start of each line, the maximum displacement reached, the size
-// absorbed by each StackOpAlign, and whether each line is reachable from entry.
-// Paths that meet at different depths are an error.
-func arm64ComputeStackDepths(archInfo ArchStackInfo, lines []Line, opAt []*StackOp, labelAt map[string]int) (depths []int, maxDepth int, alignAllocs map[int]int, err error) {
-	n := len(lines)
-	depths = make([]int, n)
-	visited := make([]bool, n)
-	alignAllocs = make(map[int]int)
-	if n == 0 {
-		return depths, 0, alignAllocs, nil
-	}
-
-	// Track SP-copy registers along the walk for StackOpFrameTeardown and
-	// StackOpAlign. Each register maps to the SP displacement it holds
-	// (entry_sp - reg_value), i.e. depth_at_setup - op.Offset.
-	type walkState struct {
-		idx   int
-		depth int
-		regs  map[string]int
-	}
-	cloneRegs := func(m map[string]int) map[string]int {
-		if len(m) == 0 {
-			return nil
-		}
-		out := make(map[string]int, len(m))
-		for k, v := range m {
-			out[k] = v
-		}
-		return out
-	}
-	invalidateWrittenRegs := func(regs map[string]int, lineIdx int) map[string]int {
-		if len(regs) == 0 || len(lines[lineIdx].Binary) == 0 {
-			return regs
-		}
-		for reg := range regs {
-			if archInfo.WritesRegister(lines, lineIdx, lineIdx+1, reg) {
-				delete(regs, reg)
-			}
-		}
-		return regs
-	}
-
-	queue := []walkState{{idx: 0, depth: 0}}
-	visited[0] = true
-
-	enqueue := func(target, depth int, regs map[string]int) error {
-		if target < 0 || target >= n {
-			return nil
-		}
-		if visited[target] {
-			if depths[target] != depth {
-				return fmt.Errorf("inconsistent stack depth at line %d (%q): paths meet at %d and %d bytes", target, lines[target].Assembly, depths[target], depth)
-			}
-			return nil
-		}
-		visited[target] = true
-		depths[target] = depth
-		queue = append(queue, walkState{idx: target, depth: depth, regs: regs})
-		return nil
-	}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		i := cur.idx
-		depth := cur.depth
-		regs := cur.regs
-		if depth > maxDepth {
-			maxDepth = depth
-		}
-
-		nextDepth := depth
-		if op := opAt[i]; op != nil {
-			switch op.Kind {
-			case StackOpPush:
-				if op.Immediate > 0 {
-					nextDepth += int(op.Immediate)
-				}
-			case StackOpPop:
-				if op.Offset > 0 {
-					nextDepth -= op.Offset
-				}
-			case StackOpAlloc:
-				nextDepth += int(op.Immediate)
-			case StackOpDealloc:
-				nextDepth -= int(op.Immediate)
-			case StackOpFrameSetup:
-				if regs == nil {
-					regs = make(map[string]int)
-				}
-				regs[op.Reg] = depth - op.Offset
-			case StackOpFrameTeardown:
-				savedDepth, ok := regs[op.Reg]
-				if !ok {
-					return nil, 0, nil, fmt.Errorf(
-						"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
-						lines[i].Assembly, op.Reg,
-					)
-				}
-				nextDepth = savedDepth
-			case StackOpAlign:
-				if op.Reg != "" && op.Reg != "sp" {
-					targetDepth, ok := regs[op.Reg]
-					if !ok || targetDepth <= depth {
-						return nil, 0, nil, fmt.Errorf(
-							"unsupported stack realignment %q: %s does not hold a fixed stack pointer offset",
-							lines[i].Assembly, op.Reg,
-						)
-					}
-					delta := targetDepth - depth
-					if prev, seen := alignAllocs[i]; seen && prev != delta {
-						return nil, 0, nil, fmt.Errorf("inconsistent stack realignment size at line %d (%q): %d and %d bytes", i, lines[i].Assembly, prev, delta)
-					}
-					alignAllocs[i] = delta
-					nextDepth = targetDepth
-				}
-			default:
-				regs = invalidateWrittenRegs(regs, i)
-			}
-		} else {
-			regs = invalidateWrittenRegs(regs, i)
-		}
-		if nextDepth < 0 {
-			return nil, 0, nil, fmt.Errorf("negative stack depth (%d) after line %d (%q)", nextDepth, i, lines[i].Assembly)
-		}
-		if nextDepth > maxDepth {
-			maxDepth = nextDepth
-		}
-
-		flow, target := arm64ClassifyFlow(lines[i], labelAt)
-		switch flow {
-		case arm64FlowEnd:
-		case arm64FlowJump:
-			if err := enqueue(target, nextDepth, regs); err != nil {
-				return nil, 0, nil, err
-			}
-		case arm64FlowCondBranch:
-			if target >= 0 {
-				if err := enqueue(target, nextDepth, cloneRegs(regs)); err != nil {
-					return nil, 0, nil, err
-				}
-			}
-			if err := enqueue(i+1, nextDepth, regs); err != nil {
-				return nil, 0, nil, err
-			}
-		case arm64FlowCall:
-			// Calls clobber caller-saved registers (x0-x18). Keep callee-saved
-			// frame pointers (x19-x29) that survived the call.
-			for reg := range regs {
-				if !archInfo.IsCalleeSaved(reg) {
-					delete(regs, reg)
-				}
-			}
-			if err := enqueue(i+1, nextDepth, regs); err != nil {
-				return nil, 0, nil, err
-			}
-		case arm64FlowIndirect:
-			// Cannot follow an indirect branch statically.
-		default:
-			if err := enqueue(i+1, nextDepth, regs); err != nil {
-				return nil, 0, nil, err
-			}
-		}
-	}
-	return depths, maxDepth, alignAllocs, nil
-}
-
-// arm64BuildPreds builds the reverse control-flow graph for lines.
+// buildPreds builds the reverse control-flow graph for lines.
 // It returns hasIndirect=true if any line is an indirect branch whose targets
 // cannot be determined statically.
-func arm64BuildPreds(lines []Line, labelAt map[string]int) (preds [][]int, hasIndirect bool) {
+func buildPreds(archInfo ArchStackInfo, lines []Line, labelAt map[string]int) (preds [][]int, hasIndirect bool) {
 	n := len(lines)
 	preds = make([][]int, n)
 	for i := 0; i < n; i++ {
-		flow, target := arm64ClassifyFlow(lines[i], labelAt)
+		flow, target := archInfo.ClassifyFlow(lines[i], labelAt)
 		switch flow {
-		case arm64FlowEnd:
-		case arm64FlowJump:
+		case flowEnd:
+		case flowJump:
 			if target >= 0 && target < n {
 				preds[target] = append(preds[target], i)
 			}
-		case arm64FlowCondBranch:
+		case flowCondBranch:
 			if target >= 0 && target < n {
 				preds[target] = append(preds[target], i)
 			}
 			if i+1 < n {
 				preds[i+1] = append(preds[i+1], i)
 			}
-		case arm64FlowIndirect:
+		case flowIndirect:
 			hasIndirect = true
 		default:
 			if i+1 < n {
@@ -989,12 +907,13 @@ func arm64BuildPreds(lines []Line, labelAt map[string]int) (preds [][]int, hasIn
 	return preds, hasIndirect
 }
 
-// arm64IsSave reports whether storing reg (and reg2, if non-empty) at lineIdx
+// isCalleeSave reports whether storing reg (and reg2, if non-empty) at lineIdx
 // saves what the caller left in those register(s): no path from entry (line 0)
-// to lineIdx can mention the register(s) (or clobber x30 via a call) or loop
-// back through lineIdx. If the function contains an indirect branch, any store
-// at or after the first label is conservatively treated as not a save.
-func arm64IsSave(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int, preds [][]int, hasIndirect bool) bool {
+// to lineIdx can mention the register(s) (or clobber the link register via a
+// call) or loop back through lineIdx. If the function contains an indirect
+// branch, any store at or after the first label is conservatively treated as
+// not a save.
+func isCalleeSave(archInfo ArchStackInfo, lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int, preds [][]int, hasIndirect bool) bool {
 	if hasIndirect {
 		for i := 0; i <= lineIdx; i++ {
 			if len(lines[i].Labels) > 0 {
@@ -1002,8 +921,9 @@ func arm64IsSave(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string
 			}
 		}
 	}
-	mentions := arm64RegisterMatcher(reg, reg2)
-	touchesLR := strings.ToLower(reg) == "x30" || strings.ToLower(reg2) == "x30"
+	mentions := archInfo.RegisterMatcher(reg, reg2)
+	linkReg := archInfo.LinkReg()
+	touchesLR := linkReg != "" && (strings.EqualFold(reg, linkReg) || strings.EqualFold(reg2, linkReg))
 
 	seen := make([]bool, len(lines))
 	queue := append([]int(nil), preds[lineIdx]...)
@@ -1023,7 +943,7 @@ func arm64IsSave(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string
 			return false
 		}
 		if touchesLR {
-			if flow, _ := arm64ClassifyFlow(lines[i], labelAt); flow == arm64FlowCall {
+			if flow, _ := archInfo.ClassifyFlow(lines[i], labelAt); flow == flowCall {
 				return false
 			}
 		}
@@ -1032,38 +952,306 @@ func arm64IsSave(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string
 	return true
 }
 
-// arm64IsRestore reports whether loading into reg (and reg2, if non-empty) at
-// lineIdx is an epilogue restore: on the straight-line path from lineIdx+1
-// (following unconditional local jumps) until the function ends (ret or tail
-// call), nothing mentions reg or reg2. Anything that cannot be followed
-// (conditional branch, call, indirect branch, cycle, or falling off the end)
-// returns false so the load is conservatively kept.
-func arm64IsRestore(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int) bool {
-	mentions := arm64RegisterMatcher(reg, reg2)
-	seen := make(map[int]bool)
-	i := lineIdx + 1
-	for i >= 0 && i < len(lines) {
-		if seen[i] {
+// isCalleeRestore reports whether loading into reg (and reg2, if non-empty) at
+// lineIdx is an epilogue restore: on every control-flow path from lineIdx+1
+// until the function ends (ret or tail call), nothing mentions reg or reg2
+// and no call or indirect branch is reached. A cycle that loops back to
+// lineIdx itself (e.g. a load inside a loop) or falling off the end returns
+// false so the load is conservatively kept.
+func isCalleeRestore(archInfo ArchStackInfo, lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int) bool {
+	mentions := archInfo.RegisterMatcher(reg, reg2)
+	n := len(lines)
+	if lineIdx+1 >= n {
+		return false
+	}
+	seen := make([]bool, n)
+	queue := []int{lineIdx + 1}
+	for len(queue) > 0 {
+		i := queue[0]
+		queue = queue[1:]
+		if i < 0 || i >= n {
 			return false
+		}
+		if i == lineIdx {
+			return false
+		}
+		if seen[i] {
+			continue
 		}
 		seen[i] = true
 		if mentions(lines[i].Assembly) {
 			return false
 		}
-		flow, target := arm64ClassifyFlow(lines[i], labelAt)
+		flow, target := archInfo.ClassifyFlow(lines[i], labelAt)
 		switch flow {
-		case arm64FlowEnd:
-			return true
-		case arm64FlowJump:
-			i = target
-		case arm64FlowFallthrough:
-			i++
+		case flowEnd:
+		case flowJump:
+			if target < 0 {
+				return false
+			}
+			queue = append(queue, target)
+		case flowCondBranch:
+			if target < 0 {
+				return false
+			}
+			queue = append(queue, target, i+1)
+		case flowFallthrough:
+			queue = append(queue, i+1)
 		default:
-			// Conditional branch, call, or indirect branch: cannot prove dead.
+			// Call or indirect branch: cannot prove dead.
 			return false
 		}
 	}
-	return false
+	return true
+}
+
+// computeStackDepths walks the control-flow graph starting from line 0 at depth
+// 0, returning the SP displacement below entry at the start of each line, the
+// maximum displacement reached, the size absorbed by each StackOpAlign, and
+// whether each line was reached from entry.
+//
+// When nopIndices is non-nil (used for AMD64's compacted frame, where removed
+// callee-saved pushes/pops do not occupy Go frame space), NOPed pushes and pops
+// contribute 0 to depth while rawDepth tracks the compiler's own SP so
+// `lea rsp, [rbp - N]` teardown offsets stay exact. Paths that meet at
+// different depths are an error.
+func computeStackDepths(
+	archInfo ArchStackInfo,
+	lines []Line,
+	opAt []*StackOp,
+	labelAt map[string]int,
+	nopIndices map[int]bool,
+) (depths []int, maxDepth int, alignAllocs map[int]int, visited []bool, err error) {
+	n := len(lines)
+	depths = make([]int, n)
+	rawDepths := make([]int, n)
+	visited = make([]bool, n)
+	alignAllocs = make(map[int]int)
+	if n == 0 {
+		return depths, 0, alignAllocs, visited, nil
+	}
+
+	// Each tracked SP-copy register holds both its Go-frame depth and its raw
+	// compiler SP depth (differing on AMD64 when callee-saved pushes are NOPed).
+	// On AMD64, history records (rawDepth -> goDepth) snapshots at pushes and
+	// frame setups so `lea rsp, [rbp - N]` can translate raw depth back to the
+	// compacted Go depth.
+	type regDepth struct {
+		goDepth  int
+		rawDepth int
+	}
+	type depthSnapshot struct {
+		rawDepth int
+		goDepth  int
+	}
+	type walkState struct {
+		idx      int
+		depth    int
+		rawDepth int
+		regs     map[string]regDepth
+		history  []depthSnapshot
+	}
+	cloneRegs := func(m map[string]regDepth) map[string]regDepth {
+		if len(m) == 0 {
+			return nil
+		}
+		out := make(map[string]regDepth, len(m))
+		for k, v := range m {
+			out[k] = v
+		}
+		return out
+	}
+	invalidateWrittenRegs := func(regs map[string]regDepth, lineIdx int) map[string]regDepth {
+		if len(regs) == 0 || len(lines[lineIdx].Binary) == 0 {
+			return regs
+		}
+		for reg := range regs {
+			if archInfo.WritesRegister(lines, lineIdx, lineIdx+1, reg) {
+				delete(regs, reg)
+			}
+		}
+		return regs
+	}
+	pushSnapshot := func(h []depthSnapshot, raw, goD int) []depthSnapshot {
+		out := make([]depthSnapshot, len(h)+1)
+		copy(out, h)
+		out[len(h)] = depthSnapshot{rawDepth: raw, goDepth: goD}
+		return out
+	}
+
+	isAmd64 := archInfo.Name() == "amd64"
+	queue := []walkState{{idx: 0}}
+	visited[0] = true
+
+	enqueue := func(target, depth, rawDepth int, regs map[string]regDepth, history []depthSnapshot) error {
+		if target < 0 || target >= n {
+			return nil
+		}
+		if visited[target] {
+			if depths[target] != depth || rawDepths[target] != rawDepth {
+				return fmt.Errorf("inconsistent stack depth at line %d (%q): paths meet at %d and %d bytes", target, lines[target].Assembly, rawDepths[target], rawDepth)
+			}
+			return nil
+		}
+		visited[target] = true
+		depths[target] = depth
+		rawDepths[target] = rawDepth
+		queue = append(queue, walkState{idx: target, depth: depth, rawDepth: rawDepth, regs: regs, history: history})
+		return nil
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		i := cur.idx
+		depth := cur.depth
+		rawDepth := cur.rawDepth
+		regs := cur.regs
+		history := cur.history
+		if depth > maxDepth {
+			maxDepth = depth
+		}
+
+		nextDepth := depth
+		nextRaw := rawDepth
+		if op := opAt[i]; op != nil {
+			switch op.Kind {
+			case StackOpPush:
+				delta := int(op.Immediate)
+				if isAmd64 {
+					delta = op.Size
+				}
+				if delta > 0 {
+					nextRaw += delta
+					if !isAmd64 || !nopIndices[i] {
+						nextDepth += delta
+					}
+					if isAmd64 {
+						history = pushSnapshot(history, nextRaw, nextDepth)
+					}
+				}
+			case StackOpPop:
+				delta := op.Offset
+				if isAmd64 {
+					delta = op.Size
+				}
+				if delta > 0 {
+					nextRaw -= delta
+					if !isAmd64 || !nopIndices[i] {
+						nextDepth -= delta
+					}
+				}
+			case StackOpAlloc:
+				nextDepth += int(op.Immediate)
+				nextRaw += int(op.Immediate)
+			case StackOpDealloc:
+				nextDepth -= int(op.Immediate)
+				nextRaw -= int(op.Immediate)
+			case StackOpFrameSetup:
+				if regs == nil {
+					regs = make(map[string]regDepth)
+				}
+				regs[op.Reg] = regDepth{
+					goDepth:  depth - op.Offset,
+					rawDepth: rawDepth - op.Offset,
+				}
+				if isAmd64 {
+					history = pushSnapshot(history, rawDepth-op.Offset, depth-op.Offset)
+				}
+			case StackOpFrameTeardown:
+				saved, ok := regs[op.Reg]
+				if !ok {
+					return nil, 0, nil, nil, fmt.Errorf(
+						"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
+						lines[i].Assembly, op.Reg,
+					)
+				}
+				targetRaw := saved.rawDepth - op.Offset
+				nextRaw = targetRaw
+				if op.Offset == 0 || !isAmd64 {
+					nextDepth = saved.goDepth - op.Offset
+				} else {
+					// On AMD64, `lea rsp, [rbp - N]` resets RSP to raw depth
+					// `saved.rawDepth + N` (op.Offset is -N). Look up the
+					// matching compacted Go depth recorded when RSP passed that
+					// raw depth along this path.
+					found := false
+					for k := len(history) - 1; k >= 0; k-- {
+						if history[k].rawDepth == targetRaw {
+							nextDepth = history[k].goDepth
+							found = true
+							break
+						}
+					}
+					if !found {
+						nextDepth = saved.goDepth - op.Offset
+					}
+				}
+			case StackOpAlign:
+				if op.Reg != "" && op.Reg != archInfo.StackPointerReg() {
+					saved, ok := regs[op.Reg]
+					if !ok || saved.goDepth <= depth {
+						return nil, 0, nil, nil, fmt.Errorf(
+							"unsupported stack realignment %q: %s does not hold a fixed stack pointer offset",
+							lines[i].Assembly, op.Reg,
+						)
+					}
+					delta := saved.goDepth - depth
+					if prev, seen := alignAllocs[i]; seen && prev != delta {
+						return nil, 0, nil, nil, fmt.Errorf("inconsistent stack realignment size at line %d (%q): %d and %d bytes", i, lines[i].Assembly, prev, delta)
+					}
+					alignAllocs[i] = delta
+					nextDepth = saved.goDepth
+					nextRaw = saved.rawDepth
+				}
+			default:
+				regs = invalidateWrittenRegs(regs, i)
+			}
+		} else {
+			regs = invalidateWrittenRegs(regs, i)
+		}
+		if nextDepth < 0 || nextRaw < 0 {
+			return nil, 0, nil, nil, fmt.Errorf("negative stack depth (%d) after line %d (%q)", nextDepth, i, lines[i].Assembly)
+		}
+		if nextDepth > maxDepth {
+			maxDepth = nextDepth
+		}
+
+		flow, target := archInfo.ClassifyFlow(lines[i], labelAt)
+		switch flow {
+		case flowEnd:
+		case flowJump:
+			if err := enqueue(target, nextDepth, nextRaw, regs, history); err != nil {
+				return nil, 0, nil, nil, err
+			}
+		case flowCondBranch:
+			if target >= 0 {
+				if err := enqueue(target, nextDepth, nextRaw, cloneRegs(regs), history); err != nil {
+					return nil, 0, nil, nil, err
+				}
+			}
+			if err := enqueue(i+1, nextDepth, nextRaw, regs, history); err != nil {
+				return nil, 0, nil, nil, err
+			}
+		case flowCall:
+			// Calls clobber caller-saved registers. Keep callee-saved frame
+			// pointers that survived the call.
+			for reg := range regs {
+				if !archInfo.IsCalleeSaved(reg) {
+					delete(regs, reg)
+				}
+			}
+			if err := enqueue(i+1, nextDepth, nextRaw, regs, history); err != nil {
+				return nil, 0, nil, nil, err
+			}
+		case flowIndirect:
+			// Cannot follow an indirect branch statically.
+		default:
+			if err := enqueue(i+1, nextDepth, nextRaw, regs, history); err != nil {
+				return nil, 0, nil, nil, err
+			}
+		}
+	}
+	return depths, maxDepth, alignAllocs, visited, nil
 }
 
 // analyzeStackLayout performs the first pass analysis to build StackLayout
@@ -1079,6 +1267,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 
 	// Parse all stack operations
 	var ops []*StackOp
+	opAt := make([]*StackOp, len(lines))
 	for i, line := range lines {
 		op := archInfo.ParseStackOp(i, line)
 		if op == nil {
@@ -1091,241 +1280,170 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			)
 		}
 		ops = append(ops, op)
+		opAt[i] = op
 	}
 
-	var (
-		frameSetupDepths = make(map[int]int)
-		frameSetupOps    = make(map[int]*StackOp)
-		alignAllocs      map[int]int
-		saveRestoreLines = make(map[int]*StackOp)
-	)
+	labelAt := labelMap(lines)
+	preds, hasIndirect := buildPreds(archInfo, lines, labelAt)
 
-	if archInfo.Name() == "arm64" {
-		opAt := make([]*StackOp, len(lines))
-		for _, op := range ops {
-			opAt[op.LineIndex] = op
+	// Saves that must stay even though the register is callee-saved in C.
+	linkRegisterScratch := archInfo.Name() == "arm64" && arm64LinkRegisterScratch(lines, ops)
+	layout.LinkRegisterChanged = linkRegisterScratch
+	removableSave := func(op *StackOp) bool {
+		if !stackOpCalleeSaved(archInfo, op) {
+			return false
 		}
-		labelAt := arm64LabelMap(lines)
-		depths, maxDepth, armAligns, err := arm64ComputeStackDepths(archInfo, lines, opAt, labelAt)
-		if err != nil {
-			return nil, err
-		}
-		alignAllocs = armAligns
-		layout.LocalsSize = maxDepth
+		return !layout.PreserveCalleeSaved && !(linkRegisterScratch && stackOpTouches(op, archInfo.LinkReg()))
+	}
+	isSave := func(op *StackOp) bool {
+		return stackOpCalleeSaved(archInfo, op) &&
+			isCalleeSave(archInfo, lines, op.LineIndex, op.Reg, op.Reg2, labelAt, preds, hasIndirect)
+	}
+	isRestore := func(op *StackOp) bool {
+		return stackOpCalleeSaved(archInfo, op) &&
+			isCalleeRestore(archInfo, lines, op.LineIndex, op.Reg, op.Reg2, labelAt)
+	}
 
-		// Saves that must stay even though the register is callee-saved in C.
-		linkRegisterScratch := arm64LinkRegisterScratch(lines, ops)
-		layout.LinkRegisterChanged = linkRegisterScratch
-		removableSave := func(op *StackOp) bool {
-			if !stackOpCalleeSaved(archInfo, op) {
-				return false
-			}
-			return !layout.PreserveCalleeSaved && !(linkRegisterScratch && stackOpTouches(op, "x30"))
-		}
+	// Classify every stack operation on its own before computing depths, so
+	// AMD64 knows which pushes/pops are NOPed and therefore excluded from the
+	// compacted Go frame.
+	frameSetupOps := make(map[int]*StackOp)
+	saveRestoreLines := make(map[int]*StackOp)
+	for _, op := range ops {
+		switch op.Kind {
+		case StackOpFrameSetup:
+			layout.FramePointerUsed = true
+			frameSetupOps[op.LineIndex] = op
+			layout.NopIndices[op.LineIndex] = true
 
-		preds, hasIndirect := arm64BuildPreds(lines, labelAt)
-		isSave := func(op *StackOp) bool {
-			return stackOpCalleeSaved(archInfo, op) &&
-				arm64IsSave(lines, op.LineIndex, op.Reg, op.Reg2, labelAt, preds, hasIndirect)
-		}
-		isRestore := func(op *StackOp) bool {
-			return stackOpCalleeSaved(archInfo, op) &&
-				arm64IsRestore(lines, op.LineIndex, op.Reg, op.Reg2, labelAt)
-		}
+		case StackOpFrameTeardown:
+			layout.NopIndices[op.LineIndex] = true
 
-		for _, op := range ops {
-			switch op.Kind {
-			case StackOpFrameSetup:
-				layout.FramePointerUsed = true
-				frameSetupDepths[op.LineIndex] = depths[op.LineIndex]
-				frameSetupOps[op.LineIndex] = op
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpFrameTeardown:
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpPush:
-				save := isSave(op)
+		case StackOpPush:
+			save := isSave(op)
+			layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+				Reg:           op.Reg,
+				IsCalleeSaved: save,
+			})
+			if op.Reg2 != "" {
 				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-					Reg:           op.Reg,
+					Reg:           op.Reg2,
 					IsCalleeSaved: save,
 				})
-				if op.Reg2 != "" {
-					layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-						Reg:           op.Reg2,
-						IsCalleeSaved: save,
-					})
-				}
-				if save {
-					saveRestoreLines[op.LineIndex] = op
-					if removableSave(op) {
-						layout.NopIndices[op.LineIndex] = true
-					} else {
-						layout.RetainedSaves[op.LineIndex] = true
-					}
-				}
-
-			case StackOpPop:
-				if isRestore(op) {
-					saveRestoreLines[op.LineIndex] = op
-					if removableSave(op) {
-						layout.NopIndices[op.LineIndex] = true
-					} else {
-						layout.RetainedSaves[op.LineIndex] = true
-					}
-				}
-
-			case StackOpSpill:
-				if isSave(op) {
-					saveRestoreLines[op.LineIndex] = op
-					if removableSave(op) {
-						layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-							Reg:           op.Reg,
-							IsCalleeSaved: true,
-						})
-						if op.Reg2 != "" {
-							layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-								Reg:           op.Reg2,
-								IsCalleeSaved: true,
-							})
-						}
-						layout.NopIndices[op.LineIndex] = true
-					} else {
-						layout.RetainedSaves[op.LineIndex] = true
-					}
-				}
-
-			case StackOpReload:
-				if isRestore(op) {
-					saveRestoreLines[op.LineIndex] = op
-					if removableSave(op) {
-						layout.NopIndices[op.LineIndex] = true
-					} else {
-						layout.RetainedSaves[op.LineIndex] = true
-					}
-				}
-
-			case StackOpAlloc:
-				layout.AllocIndices[op.LineIndex] = true
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpDealloc:
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpAlign:
-				if op.Immediate != 0 && op.Immediate != -8 {
-					layout.Alignment = op.Immediate
-				}
-				if alignAllocs[op.LineIndex] > 0 {
-					layout.AllocIndices[op.LineIndex] = true
-				}
-				layout.NopIndices[op.LineIndex] = true
 			}
-		}
-
-		// Resolve every stack reference by arithmetic from the SP depth at its
-		// line. Pre-indexed pushes lower SP before storing at [sp];
-		// post-indexed pops load from [sp] before raising SP; fixed-offset
-		// spills and reloads access [sp + Offset] at the line's current depth.
-		for _, op := range ops {
-			switch op.Kind {
-			case StackOpPush:
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - (depths[op.LineIndex] + int(op.Immediate))
-			case StackOpPop:
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex]
-			case StackOpSpill, StackOpReload:
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex] + op.Offset
-			}
-		}
-	} else {
-		removableSave := func(op *StackOp) bool {
-			return stackOpCalleeSaved(archInfo, op) && !layout.PreserveCalleeSaved
-		}
-		lastFrameSetup := make(map[string]*StackOp)
-		for _, op := range ops {
-			switch op.Kind {
-			case StackOpFrameSetup:
-				layout.FramePointerUsed = true
-				frameSetupDepths[op.LineIndex] = layout.LocalsSize
-				frameSetupOps[op.LineIndex] = op
-				lastFrameSetup[op.Reg] = op
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpFrameTeardown:
-				setup, ok := lastFrameSetup[op.Reg]
-				if !ok || archInfo.WritesRegister(lines, setup.LineIndex+1, op.LineIndex, op.Reg) {
-					return nil, fmt.Errorf(
-						"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
-						lines[op.LineIndex].Assembly, op.Reg,
-					)
-				}
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpPush:
-				isCalleeSaved := stackOpCalleeSaved(archInfo, op)
-				isRemovable := removableSave(op)
-				if isCalleeSaved {
-					saveRestoreLines[op.LineIndex] = op
-				}
-				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-					Reg:           op.Reg,
-					IsCalleeSaved: isCalleeSaved,
-				})
-				if isRemovable {
-					layout.NopIndices[op.LineIndex] = true
-				} else if isCalleeSaved {
-					layout.RetainedSaves[op.LineIndex] = true
-				}
-				if !isRemovable {
-					layout.LocalsSize += op.Size
-				}
-
-			case StackOpPop:
-				if stackOpCalleeSaved(archInfo, op) {
-					saveRestoreLines[op.LineIndex] = op
-				}
+			if save {
+				saveRestoreLines[op.LineIndex] = op
 				if removableSave(op) {
 					layout.NopIndices[op.LineIndex] = true
-				} else if stackOpCalleeSaved(archInfo, op) {
+				} else {
 					layout.RetainedSaves[op.LineIndex] = true
 				}
-
-			case StackOpAlloc:
-				layout.LocalsSize += int(op.Immediate)
-				layout.AllocIndices[op.LineIndex] = true
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpDealloc:
-				layout.NopIndices[op.LineIndex] = true
-
-			case StackOpAlign:
-				if op.Immediate != 0 && op.Immediate != -8 {
-					layout.Alignment = op.Immediate
-				}
-				layout.NopIndices[op.LineIndex] = true
 			}
-		}
 
-		// Resolve AMD64 pushes/pops against the compacted frame.
-		depth := 0
-		pushOffsets := make(map[string]int)
-		for _, op := range ops {
-			switch op.Kind {
-			case StackOpPush:
-				if !layout.NopIndices[op.LineIndex] {
-					depth += op.Size
-				}
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
-				pushOffsets[op.Reg] = layout.ResolvedOffsets[op.LineIndex]
-			case StackOpAlloc:
-				depth += int(op.Immediate)
-			case StackOpPop:
-				if offset, ok := pushOffsets[op.Reg]; ok {
-					layout.ResolvedOffsets[op.LineIndex] = offset
+		case StackOpPop:
+			if isRestore(op) {
+				saveRestoreLines[op.LineIndex] = op
+				if removableSave(op) {
+					layout.NopIndices[op.LineIndex] = true
 				} else {
-					layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
+					layout.RetainedSaves[op.LineIndex] = true
 				}
 			}
+
+		case StackOpSpill:
+			if isSave(op) {
+				saveRestoreLines[op.LineIndex] = op
+				if removableSave(op) {
+					layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+						Reg:           op.Reg,
+						IsCalleeSaved: true,
+					})
+					if op.Reg2 != "" {
+						layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+							Reg:           op.Reg2,
+							IsCalleeSaved: true,
+						})
+					}
+					layout.NopIndices[op.LineIndex] = true
+				} else {
+					layout.RetainedSaves[op.LineIndex] = true
+				}
+			}
+
+		case StackOpReload:
+			if isRestore(op) {
+				saveRestoreLines[op.LineIndex] = op
+				if removableSave(op) {
+					layout.NopIndices[op.LineIndex] = true
+				} else {
+					layout.RetainedSaves[op.LineIndex] = true
+				}
+			}
+
+		case StackOpAlloc:
+			layout.AllocIndices[op.LineIndex] = true
+			layout.NopIndices[op.LineIndex] = true
+
+		case StackOpDealloc:
+			layout.NopIndices[op.LineIndex] = true
+
+		case StackOpAlign:
+			if op.Immediate != 0 && op.Immediate != -8 {
+				layout.Alignment = op.Immediate
+			}
+			layout.NopIndices[op.LineIndex] = true
+		}
+	}
+
+	depths, maxDepth, alignAllocs, visited, err := computeStackDepths(archInfo, lines, opAt, labelAt, layout.NopIndices)
+	if err != nil {
+		return nil, err
+	}
+	layout.LocalsSize = maxDepth
+	for lineIdx, size := range alignAllocs {
+		if size > 0 {
+			layout.AllocIndices[lineIdx] = true
+		}
+	}
+
+	// Guard against unrecognised SP-relative references (e.g. byte/vector loads,
+	// lea/add from SP) executing at a depth shallower than the full Go frame:
+	// those lines keep their raw compiler offset, which is only valid when the
+	// stack is at full depth (depths[i] == maxDepth).
+	for i, line := range lines {
+		if !visited[i] || opAt[i] != nil || layout.NopIndices[i] {
+			continue
+		}
+		if depths[i] != maxDepth &&
+			(archInfo.SPRegex().MatchString(line.Assembly) || archInfo.HasStackMemoryRef(line.Disassembled)) {
+			return nil, fmt.Errorf(
+				"unsupported stack reference %q at depth %d (full frame depth is %d): unrecognised SP-relative instruction cannot be rebased",
+				line.Assembly, depths[i], maxDepth,
+			)
+		}
+	}
+
+	// Resolve every stack reference by arithmetic from the SP depth at its
+	// line. Pre-indexed pushes / x86 PUSH lower SP before storing at [sp];
+	// post-indexed pops / x86 POP load from [sp] before raising SP; fixed-offset
+	// spills and reloads access [sp + Offset] at the line's current depth.
+	isAmd64 := archInfo.Name() == "amd64"
+	for _, op := range ops {
+		switch op.Kind {
+		case StackOpPush:
+			delta := int(op.Immediate)
+			if isAmd64 {
+				if layout.NopIndices[op.LineIndex] {
+					delta = 0
+				} else {
+					delta = op.Size
+				}
+			}
+			layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - (depths[op.LineIndex] + delta)
+		case StackOpPop:
+			layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex]
+		case StackOpSpill, StackOpReload:
+			layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex] + op.Offset
 		}
 	}
 
@@ -1338,8 +1456,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			break
 		}
 	}
-	for lineIndex, setupDepth := range frameSetupDepths {
-		op := frameSetupOps[lineIndex]
+	for lineIndex, op := range frameSetupOps {
 		ref := frameRegisterRef(archInfo.Name(), op.Reg)
 		// A call consumes argument registers implicitly, so the copied
 		// address may be live even if no instruction names the register.
@@ -1361,7 +1478,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 		}
 		if used {
 			layout.NopIndices[lineIndex] = false
-			layout.FrameSetupOffsets[lineIndex] = layout.LocalsSize - setupDepth + op.Offset
+			layout.FrameSetupOffsets[lineIndex] = layout.LocalsSize - depths[lineIndex] + op.Offset
 		}
 	}
 
@@ -1728,28 +1845,26 @@ func rewriteStackOpsWithLinkage(arch *config.Arch, archInfo ArchStackInfo, layou
 					}
 					continue
 				}
-				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
+				if stackOpCalleeSaved(archInfo, op) {
 					newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
 					continue
 				}
 				// Non-callee-saved push: rewrite to MOV
-				if !stackOpCalleeSaved(archInfo, op) {
-					movInstr := arch.MovInstr[8]
-					parts := strings.Fields(line.Disassembled)
-					var reg string
-					if len(parts) > 1 {
-						reg = parts[1]
-					} else {
-						reg = strings.ToUpper(op.Reg)
-					}
-					offset := layout.ResolvedOffsets[i]
-					instr := fmt.Sprintf("%s %s, %d(%s)", movInstr, reg, offset, hardwareSP)
-					lineCpy := line
-					lineCpy.Disassembled = instr
-					lineCpy.Binary = nil
-					newLines = append(newLines, lineCpy)
-					continue
+				movInstr := arch.MovInstr[8]
+				parts := strings.Fields(line.Disassembled)
+				var reg string
+				if len(parts) > 1 {
+					reg = parts[1]
+				} else {
+					reg = strings.ToUpper(op.Reg)
 				}
+				offset := layout.ResolvedOffsets[i]
+				instr := fmt.Sprintf("%s %s, %d(%s)", movInstr, reg, offset, hardwareSP)
+				lineCpy := line
+				lineCpy.Disassembled = instr
+				lineCpy.Binary = nil
+				newLines = append(newLines, lineCpy)
+				continue
 
 			case StackOpPop:
 				if archInfo.Name() == "arm64" {
@@ -1760,29 +1875,26 @@ func rewriteStackOpsWithLinkage(arch *config.Arch, archInfo ArchStackInfo, layou
 					}
 					continue
 				}
-				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
+				if stackOpCalleeSaved(archInfo, op) {
 					newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
 					continue
 				}
 				// Non-callee-saved pop: rewrite to MOV
-				if !stackOpCalleeSaved(archInfo, op) {
-					movInstr := arch.MovInstr[8]
-					parts := strings.Fields(line.Disassembled)
-					var reg string
-					if len(parts) > 1 {
-						reg = parts[1]
-					} else {
-						reg = strings.ToUpper(op.Reg)
-					}
-					offset := layout.ResolvedOffsets[i]
-					instr := fmt.Sprintf("%s %d(%s), %s", movInstr, offset, hardwareSP, reg)
-					lineCpy := line
-					lineCpy.Disassembled = instr
-					lineCpy.Binary = nil
-					newLines = append(newLines, lineCpy)
-					continue
+				movInstr := arch.MovInstr[8]
+				parts := strings.Fields(line.Disassembled)
+				var reg string
+				if len(parts) > 1 {
+					reg = parts[1]
+				} else {
+					reg = strings.ToUpper(op.Reg)
 				}
-
+				offset := layout.ResolvedOffsets[i]
+				instr := fmt.Sprintf("%s %d(%s), %s", movInstr, offset, hardwareSP, reg)
+				lineCpy := line
+				lineCpy.Disassembled = instr
+				lineCpy.Binary = nil
+				newLines = append(newLines, lineCpy)
+				continue
 			case StackOpSpill, StackOpReload:
 				if archInfo.Name() == "arm64" {
 					if op.Reg2 != "" {

@@ -2001,3 +2001,156 @@ func TestArm64InconsistentStackDepthReturnsError(t *testing.T) {
 	_, err := checkStackUnified(config.ARM64(), fn)
 	require.ErrorContains(t, err, "inconsistent stack depth")
 }
+func TestAmd64BodyPopOfValueIntoCalleeSavedRegister(t *testing.T) {
+	makeFn := func(preserve bool) Function {
+		return Function{
+			Name:         "amd64_repro",
+			PreserveCABI: preserve,
+			Lines: []Line{
+				{Assembly: "push\trbx", Disassembled: "PUSHQ BX", Binary: binaryFromHex("53")},
+				{Assembly: "push\trdi", Disassembled: "PUSHQ DI", Binary: binaryFromHex("57")},
+				{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+				{Assembly: "mov\trax, rbx", Disassembled: "MOVQ BX, AX", Binary: binaryFromHex("48 89 d8")},
+				{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+				{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+			},
+		}
+	}
+
+	t.Run("saves removed drops save and restore and keeps body pop at value slot", func(t *testing.T) {
+		modified, err := checkStackUnified(config.AMD64(), makeFn(false))
+		require.NoError(t, err)
+		require.Equal(t, 8, modified.LocalsSize)
+		assert.Equal(t, "NOP", modified.Lines[0].Disassembled)
+		assert.Equal(t, "MOVQ DI, 0(SP)", modified.Lines[1].Disassembled)
+		assert.Equal(t, "MOVQ 0(SP), BX", modified.Lines[2].Disassembled)
+		assert.Equal(t, "MOVQ BX, AX", modified.Lines[3].Disassembled)
+		assert.Equal(t, "NOP", modified.Lines[4].Disassembled)
+		assert.Equal(t, "RET", modified.Lines[5].Disassembled)
+	})
+
+	t.Run("saves kept resolves body pop to value slot and restore to save slot", func(t *testing.T) {
+		modified, err := checkStackUnified(config.AMD64(), makeFn(true))
+		require.NoError(t, err)
+		require.Equal(t, 16, modified.LocalsSize)
+		assert.Equal(t, "MOVQ BX, 8(SP)", modified.Lines[0].Disassembled)
+		assert.Equal(t, "MOVQ DI, 0(SP)", modified.Lines[1].Disassembled)
+		assert.Equal(t, "MOVQ 0(SP), BX", modified.Lines[2].Disassembled)
+		assert.Equal(t, "MOVQ BX, AX", modified.Lines[3].Disassembled)
+		assert.Equal(t, "MOVQ 8(SP), BX", modified.Lines[4].Disassembled)
+		assert.Equal(t, "RET", modified.Lines[5].Disassembled)
+	})
+}
+
+func TestAmd64EpiloguesOnTwoReturnPaths(t *testing.T) {
+	makeFn := func(preserve bool) Function {
+		return Function{
+			Name:         "amd64_two_epilogues",
+			PreserveCABI: preserve,
+			Lines: []Line{
+				{Assembly: "push\trbx", Disassembled: "PUSHQ BX", Binary: binaryFromHex("53")},
+				{Assembly: "sub\trsp, 32", Disassembled: "SUBQ $0x20, SP", Binary: binaryFromHex("48 83 ec 20")},
+				{Assembly: "test\trdi, rdi", Disassembled: "TESTQ DI, DI", Binary: binaryFromHex("48 85 ff")},
+				{Assembly: "je\t.Lalt", Disassembled: "JE Lalt", Binary: binaryFromHex("74 0d")},
+				{Assembly: "mov\trbx, rdi", Disassembled: "MOVQ DI, BX", Binary: binaryFromHex("48 89 fb")},
+				{Assembly: "lea\trax, [rbx + 1]", Disassembled: "LEAQ 0x1(BX), AX", Binary: binaryFromHex("48 8d 43 01")},
+				{Assembly: "add\trsp, 32", Disassembled: "ADDQ $0x20, SP", Binary: binaryFromHex("48 83 c4 20")},
+				{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+				{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+				{Labels: []string{"Lalt"}, Assembly: "mov\teax, 42", Disassembled: "MOVL $0x2a, AX", Binary: binaryFromHex("b8 2a 00 00 00")},
+				{Assembly: "add\trsp, 32", Disassembled: "ADDQ $0x20, SP", Binary: binaryFromHex("48 83 c4 20")},
+				{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+				{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+			},
+		}
+	}
+
+	t.Run("default drops both epilogues", func(t *testing.T) {
+		modified, err := checkStackUnified(config.AMD64(), makeFn(false))
+		require.NoError(t, err)
+		require.Equal(t, 32, modified.LocalsSize)
+		for _, idx := range []int{0, 1, 6, 7, 10, 11} {
+			assert.Equal(t, "NOP", modified.Lines[idx].Disassembled, "line %d", idx)
+		}
+	})
+
+	t.Run("preserve resolves both epilogues to the prologue save slot", func(t *testing.T) {
+		modified, err := checkStackUnified(config.AMD64(), makeFn(true))
+		require.NoError(t, err)
+		require.Equal(t, 40, modified.LocalsSize)
+		assert.Equal(t, "MOVQ BX, 32(SP)", modified.Lines[0].Disassembled)
+		assert.Equal(t, "MOVQ 32(SP), BX", modified.Lines[7].Disassembled)
+		assert.Equal(t, "MOVQ 32(SP), BX", modified.Lines[11].Disassembled)
+	})
+}
+
+func TestAmd64InconsistentStackDepthReturnsError(t *testing.T) {
+	fn := Function{
+		Name: "amd64_mismatched_depth",
+		Lines: []Line{
+			{Assembly: "sub\trsp, 16", Disassembled: "SUBQ $0x10, SP", Binary: binaryFromHex("48 83 ec 10")},
+			{Assembly: "test\trdi, rdi", Disassembled: "TESTQ DI, DI", Binary: binaryFromHex("48 85 ff")},
+			{Assembly: "je\t.Ljoin", Disassembled: "JE Ljoin", Binary: binaryFromHex("74 04")},
+			{Assembly: "sub\trsp, 16", Disassembled: "SUBQ $0x10, SP", Binary: binaryFromHex("48 83 ec 10")},
+			{Labels: []string{"Ljoin"}, Assembly: "add\trsp, 16", Disassembled: "ADDQ $0x10, SP", Binary: binaryFromHex("48 83 c4 10")},
+			{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+		},
+	}
+
+	_, err := checkStackUnified(config.AMD64(), fn)
+	require.ErrorContains(t, err, "inconsistent stack depth")
+}
+
+func TestAmd64PopIntoCalleeSavedUsedWithoutPriorPushIsKept(t *testing.T) {
+	fn := Function{
+		Name: "amd64_pop_without_push",
+		Lines: []Line{
+			{Assembly: "push\trdi", Disassembled: "PUSHQ DI", Binary: binaryFromHex("57")},
+			{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+			{Assembly: "mov\trax, rbx", Disassembled: "MOVQ BX, AX", Binary: binaryFromHex("48 89 d8")},
+			{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+		},
+	}
+
+	modified, err := checkStackUnified(config.AMD64(), fn)
+	require.NoError(t, err)
+	require.Equal(t, 8, modified.LocalsSize)
+	assert.Equal(t, "MOVQ DI, 0(SP)", modified.Lines[0].Disassembled)
+	assert.Equal(t, "MOVQ 0(SP), BX", modified.Lines[1].Disassembled)
+}
+
+func TestUnrecognisedStackRefAtNonFullDepthIsRejected(t *testing.T) {
+	t.Run("amd64", func(t *testing.T) {
+		fn := Function{
+			Name: "amd64_non_full_depth_ref",
+			Lines: []Line{
+				{Assembly: "push\trbx", Disassembled: "PUSHQ BX", Binary: binaryFromHex("53")},
+				{Assembly: "sub\trsp, 32", Disassembled: "SUBQ $0x20, SP", Binary: binaryFromHex("48 83 ec 20")},
+				{Assembly: "mov\trax, qword ptr [rsp]", Disassembled: "MOVQ 0(SP), AX", Binary: binaryFromHex("48 8b 04 24")},
+				{Assembly: "add\trsp, 32", Disassembled: "ADDQ $0x20, SP", Binary: binaryFromHex("48 83 c4 20")},
+				{Assembly: "mov\trcx, qword ptr [rsp]", Disassembled: "MOVQ 0(SP), CX", Binary: binaryFromHex("48 8b 0c 24")},
+				{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+				{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+			},
+		}
+		_, err := checkStackUnified(config.AMD64(), fn)
+		require.ErrorContains(t, err, "unsupported stack reference")
+		require.ErrorContains(t, err, "at depth 0 (full frame depth is 32)")
+	})
+
+	t.Run("arm64", func(t *testing.T) {
+		fn := Function{
+			Name: "arm64_non_full_depth_ref",
+			Lines: []Line{
+				{Assembly: "sub\tsp, sp, #32", Binary: wordToLineBinary(0xd10083ff)},
+				{Assembly: "ldrb\tw0, [sp]", Disassembled: "MOVBU (RSP), R0", Binary: wordToLineBinary(0x394003e0)},
+				{Assembly: "add\tsp, sp, #32", Binary: wordToLineBinary(0x910083ff)},
+				{Assembly: "ldrb\tw1, [sp]", Disassembled: "MOVBU (RSP), R1", Binary: wordToLineBinary(0x394003e1)},
+				{Assembly: "ret", Disassembled: "RET", Binary: wordToLineBinary(0xd65f03c0)},
+			},
+		}
+		_, err := checkStackUnified(config.ARM64(), fn)
+		require.ErrorContains(t, err, "unsupported stack reference")
+		require.ErrorContains(t, err, "at depth 0 (full frame depth is 32)")
+	})
+}
