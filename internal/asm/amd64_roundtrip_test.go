@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/arch/x86/x86asm"
 )
@@ -184,6 +185,7 @@ cmovb rax, qword ptr [rsp + 8]
 cmovae eax, ecx
 cmovl r8, r9
 cmovg eax, dword ptr [rsp + 8]
+cmove cx, word ptr [rsp + 4]
 cmovs rax, rcx
 cmova rax, rcx
 cmovbe rax, rcx
@@ -941,6 +943,71 @@ func TestAmd64DenylistRoundTrips(t *testing.T) {
 			t.Errorf("denylist prefix %q has no failing instruction in the corpus", prefix)
 		}
 	}
+}
+
+// TestAmd64HelperStackOperandsRoundTrip moves the stack operand of every
+// corpus instruction that has one, as reserveInternalStackFrames does to the
+// instructions of a helper, and requires what gocc writes for it to be the
+// compiler's instruction with nothing but the displacement changed.
+//
+// The decoder's text is rewritten on the way, with fix-ups of its own for
+// mnemonics that cmd/asm spells differently. One of them put the operand size
+// into CMOVcc and kept doing so once the decoder did it itself: CMOVQQNE.
+func TestAmd64HelperStackOperandsRoundTrip(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang not installed")
+	}
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	require.NoError(t, err)
+	goroot := strings.TrimSpace(string(out))
+	dir := t.TempDir()
+
+	// with the displacement in one byte, and past that
+	biases := []int{64, 1464}
+	var checked int
+	for _, inst := range assembleAmd64Corpus(t, dir) {
+		decoded, err := x86asm.Decode(inst.code, 64)
+		require.NoError(t, err)
+		operand := -1
+		for i, arg := range decoded.Args {
+			if mem, ok := arg.(x86asm.Mem); ok && mem.Base == x86asm.RSP {
+				operand = i
+			}
+		}
+		if operand < 0 {
+			continue
+		}
+
+		t.Run(inst.intel, func(t *testing.T) {
+			for _, bias := range biases {
+				// the line as it reaches the pass: without its encoding if
+				// the text is trusted to assemble to it
+				line := Line{Assembly: inst.intel, Disassembled: inst.plan9, Binary: hexBytes(inst.code)}
+				line = removeBinaryInstructionsAmd64(nil, Function{Lines: []Line{line}}).Lines[0]
+				shifted := shiftAmd64CStackRef(line, bias)
+
+				want := decoded
+				mem := want.Args[operand].(x86asm.Mem)
+				mem.Disp += int64(bias)
+				want.Args[operand] = mem
+
+				var code []byte
+				if len(shifted.Binary) > 0 {
+					code, err = hex.DecodeString(strings.Join(shifted.Binary, ""))
+					require.NoError(t, err)
+				} else {
+					code, err = goAssemble(t, dir, goroot, "amd64", shifted.Disassembled)
+					require.NoError(t, err, "cmd/asm rejects %q, which is %q moved by %d", shifted.Disassembled, inst.plan9, bias)
+				}
+				got, err := x86asm.Decode(code, 64)
+				require.NoError(t, err, "%q assembles to %x", shifted.Disassembled, code)
+				assert.Equal(t, x86asm.GNUSyntax(want, 0, nil), x86asm.GNUSyntax(got, 0, nil),
+					"%q moved by %d is %q, encoded as %x", inst.plan9, bias, shifted.Disassembled, code)
+			}
+		})
+		checked++
+	}
+	require.NotZero(t, checked, "the corpus has no instruction with a stack operand")
 }
 
 func deniedByPrefix(mnemonic string) bool { return prefixOf(mnemonic) != "" }
