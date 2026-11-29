@@ -691,60 +691,67 @@ func stackOpTouches(op *StackOp, reg string) bool {
 	return op.Reg == reg || op.Reg2 == reg
 }
 
-// arm64EntryPrefix returns how many of the first lines can be reached only
-// from the lines before them: the entry of the function up to its first
-// return, unconditional branch, or label that a later line branches back
-// to. An indirect branch may go to any label.
+// arm64EntryPrefix returns how many of the first lines are reached only
+// through lines above them: all of those before the first label that some
+// line at or below it branches to. An indirect branch may go to any label.
 //
-// What a line of the prefix finds in a register that no earlier line names
-// is what the caller left there.
+// Nothing leads back up into that prefix, so what one of its lines finds in
+// a register that no line above it names is what the caller left there. A
+// return or a jump does not end it: what follows is reached by a branch
+// forward from above, or not at all.
 func arm64EntryPrefix(lines []Line) int {
 	labelAt := make(map[string]int)
+	firstLabel := len(lines)
 	for i, line := range lines {
 		for _, label := range line.Labels {
-			labelAt[strings.TrimPrefix(label, ".")] = i
+			labelAt[strings.TrimLeft(label, ".")] = i
+		}
+		if len(line.Labels) > 0 && i < firstLabel {
+			firstLabel = i
 		}
 	}
-	branchedBackTo := make(map[int]bool)
-	indirect := false
+	prefix := len(lines)
 	for i, line := range lines {
 		fields := strings.Fields(line.Assembly)
 		if len(fields) == 0 {
 			continue
 		}
-		if fields[0] == "br" {
-			indirect = true
+		if strings.HasPrefix(fields[0], "br") && firstLabel < prefix {
+			// br, and its authenticated forms
+			prefix = firstLabel
 		}
-		if at, ok := labelAt[strings.TrimPrefix(fields[len(fields)-1], ".")]; ok && at <= i {
-			branchedBackTo[at] = true
-		}
-	}
-	for i, line := range lines {
-		if len(line.Labels) > 0 && (indirect || branchedBackTo[i]) {
-			return i
-		}
-		if fields := strings.Fields(line.Assembly); len(fields) > 0 {
-			switch fields[0] {
-			case "b", "br", "ret":
-				return i + 1
-			}
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok && at <= i && at < prefix {
+			prefix = at
 		}
 	}
-	return len(lines)
+	return prefix
 }
 
+// arm64RegisterList matches a list of vector registers written as a range,
+// { z7.s - z10.s }, which names only the first and the last of them.
+var arm64RegisterList = regexp.MustCompile(`\{[^}]*\s-\s[^}]*\}`)
+
 // arm64RegisterMentioned reports whether the compiler's text of any line
-// names the register, under any of its names: w19 for x19, and for d8 its
-// views from a byte to the whole vector, v8 and z8 included.
+// names the register, under any of its names: w19 for x19, fp and lr for x29
+// and x30, and for d8 its views from a byte to the whole vector, v8 and z8
+// included. A range of vector registers counts as naming every one.
 func arm64RegisterMentioned(lines []Line, reg string) bool {
 	reg = strings.ToLower(reg)
-	names := "bhsdqvz"
-	if reg[0] == 'x' || reg[0] == 'w' {
-		names = "xw"
+	vector := reg[0] != 'x' && reg[0] != 'w'
+	var ref *regexp.Regexp
+	switch number := strings.TrimLeft(reg, "xwbhsdqvz"); {
+	case vector:
+		ref = regexp.MustCompile(`\b[bhsdqvz]` + number + `\b`)
+	case number == "29":
+		ref = regexp.MustCompile(`\b(?:[xw]29|fp)\b`)
+	case number == "30":
+		ref = regexp.MustCompile(`\b(?:[xw]30|lr)\b`)
+	default:
+		ref = regexp.MustCompile(`\b[xw]` + number + `\b`)
 	}
-	ref := regexp.MustCompile(`\b[` + names + `]` + strings.TrimLeft(reg, names) + `\b`)
 	for _, line := range lines {
-		if ref.MatchString(line.Assembly) {
+		assembly := strings.ToLower(line.Assembly)
+		if ref.MatchString(assembly) || (vector && arm64RegisterList.MatchString(assembly)) {
 			return true
 		}
 	}

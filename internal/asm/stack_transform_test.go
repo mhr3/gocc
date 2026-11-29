@@ -1794,6 +1794,26 @@ func TestArm64SpillOfACalleeSavedRegisterIsNotItsSave(t *testing.T) {
 			{asm: "add sp, sp, #48", word: 0x9100c3ff},
 			{asm: "ret", word: 0xd65f03c0},
 		}},
+		{name: "a save below an early return", lines: []spillLine{
+			{asm: "cbnz x0, .Lwork", word: 0xb5000040},
+			{asm: "ret", word: 0xd65f03c0},
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff, label: "Lwork"},
+			{asm: "str x19, [sp, #40]", word: 0xf90017f3, dropped: true},
+			{asm: "mov x19, x0", word: 0xaa0003f3},
+			{asm: "add x0, x19, x19", word: 0x8b130260},
+			{asm: "ldr x19, [sp, #40]", word: 0xf94017f3, dropped: true},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
+		{name: "a vector register named only by a range", lines: []spillLine{
+			{asm: "sub sp, sp, #48", word: 0xd100c3ff},
+			{asm: "ld4w { z7.s - z10.s }, p0/z, [x0]", word: 0xa560e007},
+			{asm: "str d8, [sp, #16]", word: 0xfd000be8},
+			{asm: "movi v8.16b, #0", word: 0x4f00e408},
+			{asm: "ldr d8, [sp, #16]", word: 0xfd400be8},
+			{asm: "add sp, sp, #48", word: 0x9100c3ff},
+			{asm: "ret", word: 0xd65f03c0},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var lines []Line
