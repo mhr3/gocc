@@ -73,7 +73,8 @@ func Generate(arch *config.Arch, srcPath string, functions []Function, meta Gene
 	fmt.Fprintf(&builder, "// Compiler options    : %s\n", collectFlags())
 
 	builder.WriteString("\n#include \"textflag.h\"\n")
-	if hasNonZeroLocals := slices.ContainsFunc(functions, func(function Function) bool { return function.LocalsSize > 0 }); hasNonZeroLocals {
+	// NO_LOCAL_POINTERS comes from funcdata.h
+	if hasLocals := slices.ContainsFunc(functions, func(function Function) bool { return function.LocalsSize > 0 || function.SavesLink }); hasLocals {
 		builder.WriteString("#include \"funcdata.h\"\n")
 	}
 	builder.WriteString("\n")
@@ -116,18 +117,24 @@ func Generate(arch *config.Arch, srcPath string, functions []Function, meta Gene
 			retSize = function.Ret.Size()
 		}
 		textAttrs := "NOSPLIT"
-		if function.Internal {
-			textAttrs = "NOSPLIT|NOFRAME"
-		}
-		// Only Go-visible roots own frames and perform stack growth. Internal C-ABI
-		// helpers use fixed slots reserved in their root's already-checked frame.
+		// Only Go-visible roots perform stack growth. Internal C-ABI helpers
+		// use fixed slots reserved in their root's already-checked frame.
 		if function.LocalsSize > 0 && !function.Internal {
 			textAttrs = "0"
 		}
-		if function.Internal {
-			builder.WriteString("\n// internal function, its stack space has been flattened into its caller's frame")
-		}
 		frameSize := function.LocalsSize
+		switch {
+		case function.Internal && function.SavesLink && arch.Name == "arm64":
+			// A frame for the return address and nothing else: the helper
+			// changes the link register, and with the address on the stack
+			// the Go runtime can still unwind from inside it. cmd/asm writes
+			// the prologue and the epilogue, at every RET.
+			builder.WriteString("\n// internal function, its stack space has been flattened into its caller's frame;\n// its own frame keeps the return address where the Go runtime looks for it")
+			frameSize = arm64HelperLocals
+		case function.Internal:
+			builder.WriteString("\n// internal function, its stack space has been flattened into its caller's frame")
+			textAttrs = "NOSPLIT|NOFRAME"
+		}
 		if function.StackAlign > 0 && arch.Name == "amd64" && !function.Internal {
 			// Room to slide SP up to the next aligned address, plus a slot that
 			// keeps the original SP for the epilogue.
@@ -144,7 +151,7 @@ func Generate(arch *config.Arch, srcPath string, functions []Function, meta Gene
 			frameSize += 16
 		}
 		builder.WriteString(fmt.Sprintf("\nTEXT %s(SB),%s,$%d-%d\n", name, textAttrs, frameSize, paramsSize+retSize))
-		if function.LocalsSize > 0 {
+		if function.LocalsSize > 0 || (function.Internal && frameSize > 0) {
 			// The translated C stack slots are either scalars or transient
 			// pointers whose lifetime is bounded by the assembly call. Tell the
 			// runtime not to scan them while the function is stopped at a CALL.

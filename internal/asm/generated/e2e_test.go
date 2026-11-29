@@ -162,6 +162,29 @@ func TestCallsLocalPointer(t *testing.T) {
 	assert.Equal(t, want, generated.Test_calls_local_pointer(7))
 }
 
+// window_sum is called by the function and by a helper that has made a call
+// before, so with the stack pointer at two depths; that helper leaves through
+// a tail call.
+func TestCallsDepths(t *testing.T) {
+	windowSum := func(p []int64, k int64) int64 {
+		var s int64
+		for i := int64(0); i < 6; i++ {
+			v := i
+			if i < int64(len(p)) {
+				v = p[i]
+			}
+			s += v * (k + i)
+		}
+		return s
+	}
+	for _, p := range [][]int64{nil, {5}, {3, -7, 11, 5, 9, 2, 8}} {
+		for _, k := range []int64{0, 1, -4, 1000} {
+			want := windowSum(p, k)*3 + (windowSum(p, k+1)^(k+1))/2 - 7
+			assert.Equal(t, want, generated.Test_calls_depths(p, k), "p=%v k=%d", p, k)
+		}
+	}
+}
+
 // The variant tests pass slices whose capacity is neither their length nor
 // the value of any other argument: the C functions take a pointer and a
 // length, and the capacity in the frame must not reach them.

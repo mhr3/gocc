@@ -103,3 +103,29 @@ __attribute__((noinline)) static int64_t big_frame_bytes_helper(const uint8_t *p
 int64_t test_calls_big_frame_bytes(const uint8_t *p, uint64_t n) {
     return big_frame_bytes_helper(p, (int64_t)n) + 1;
 }
+
+// Reached straight from the entry function and through a helper that has made
+// a call before: its locals have to be found with the stack pointer at either
+// depth.
+__attribute__((noinline)) static int64_t window_sum(const int64_t *p, int64_t n, int64_t k) {
+    volatile int64_t w[6];
+    for (int64_t i = 0; i < 6; i++) w[i] = (i < n ? p[i] : i) * (k + i);
+    int64_t s = 0;
+    for (int64_t i = 0; i < 6; i++) s += w[i];
+    return s;
+}
+
+__attribute__((noinline)) static int64_t halve_less_seven(int64_t x) {
+    return x / 2 - 7;
+}
+
+// Makes a call, then leaves through a tail call.
+__attribute__((noinline)) static int64_t window_chain(const int64_t *p, int64_t n, int64_t k) {
+    int64_t a = window_sum(p, n, k);
+    return halve_less_seven(a ^ k);
+}
+
+// gocc: Test_calls_depths(p []int64, k int64) int64
+int64_t test_calls_depths(const int64_t *p, uint64_t n, uint64_t cap, int64_t k) {
+    return window_sum(p, (int64_t)n, k) * 3 + window_chain(p, (int64_t)n, k + 1);
+}

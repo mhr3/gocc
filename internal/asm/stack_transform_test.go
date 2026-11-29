@@ -1415,10 +1415,114 @@ func TestAmd64HelperArenaKeepsSSEAlignmentPerCallDepth(t *testing.T) {
 	assert.Equal(t, binaryFromHex("66 0f d4 44 24 40"), modified[2].Lines[0].Binary)
 	assert.Equal(t, 64, modified[0].LocalsSize) // mid [0,16) and leaf [16,64) seen from the root
 
-	// Reached at both depth 1 and 2, no bias satisfies the alignment.
+	// Reached below one return address and below two, no bias satisfies
+	// the alignment.
 	functions[0].Lines = append(functions[0].Lines, Line{Disassembled: "CALL leaf<>(SB)"})
 	_, err = reserveInternalStackFrames(config.AMD64(), functions)
-	require.ErrorContains(t, err, `internal helper "leaf" is called at depths 1 and 2`)
+	require.ErrorContains(t, err, `internal helper "leaf" runs 8 and 16 bytes below the stack pointer of "root"`)
+}
+
+// An ARM64 helper that changes the link register has a frame of its own. The
+// helpers below it run with a lower stack pointer, and their slots, which are
+// in the frame of the root, are addressed from there.
+func TestArm64HelperFramesLowerTheStackPointer(t *testing.T) {
+	slot := Line{Disassembled: "MOVD R0, 8(RSP)", Binary: wordToLineBinary(0xf90007e0)}
+	functions := func() []Function {
+		return []Function{
+			{Name: "root", LocalsSize: 32, Lines: []Line{{Disassembled: "CALL outer<>(SB)"}}},
+			{Name: "outer", Internal: true, SavesLink: true, HiddenStackSize: 16, Lines: []Line{
+				slot,
+				{Disassembled: "CALL inner<>(SB)"},
+				{Disassembled: "JMP last<>(SB)"},
+			}},
+			{Name: "inner", Internal: true, SavesLink: true, HiddenStackSize: 16, Lines: []Line{
+				slot,
+				{Disassembled: "CALL leaf<>(SB)"},
+				{Assembly: "ret", Disassembled: "RET"},
+			}},
+			{Name: "leaf", Internal: true, HiddenStackSize: 16, Lines: []Line{slot, {Disassembled: "JMP last<>(SB)"}}},
+			{Name: "last", Internal: true, HiddenStackSize: 16, Lines: []Line{slot}},
+		}
+	}
+
+	modified, err := reserveInternalStackFrames(config.ARM64(), functions())
+	require.NoError(t, err)
+
+	// The root's locals are at 16(RSP) to 48(RSP), and each helper has 16
+	// bytes above them, in this order. A frame is 32 bytes.
+	assert.Equal(t, "MOVD R0, 88(RSP)", modified[1].Lines[0].Disassembled, "outer: 48+8, below its own frame")
+	assert.Equal(t, "MOVD R0, 136(RSP)", modified[2].Lines[0].Disassembled, "inner: 64+8, below the frames of outer and itself")
+	assert.Equal(t, "MOVD R0, 152(RSP)", modified[3].Lines[0].Disassembled, "leaf: 80+8, below the same two frames")
+	// last is reached by a tail call from leaf, below two frames, and by one
+	// from outer, which has left its frame by then: below none.
+	assert.Equal(t, "MOVD R0, 168(RSP)", modified[4].Lines[0].Disassembled, "last: 96+8, addressed from the lowest stack pointer")
+	assert.Equal(t, 32+16+16+16+16+64, modified[0].LocalsSize, "last has room at both depths")
+
+	// A helper with a frame leaves it before a tail call, one without has
+	// nothing to leave.
+	assert.Equal(t, "RET last<>(SB)", modified[1].Lines[2].Disassembled)
+	assert.Equal(t, "JMP last<>(SB)", modified[3].Lines[1].Disassembled)
+	assert.Equal(t, "CALL inner<>(SB)", modified[1].Lines[1].Disassembled)
+
+	generated, err := Generate(config.ARM64(), "", modified, GeneratorMeta{})
+	require.NoError(t, err)
+	assert.Contains(t, string(generated), "#include \"funcdata.h\"")
+	assert.Contains(t, string(generated), "TEXT outer<>(SB), NOSPLIT, $16-0\n\tNO_LOCAL_POINTERS")
+	assert.Contains(t, string(generated), "TEXT inner<>(SB), NOSPLIT, $16-0\n\tNO_LOCAL_POINTERS")
+	assert.Contains(t, string(generated), "TEXT leaf<>(SB), NOSPLIT|NOFRAME, $0-0")
+
+	// AMD64 has the return address on the stack already: no frames, and a
+	// tail call stays a jump.
+	amd64 := functions()
+	for i := range amd64 {
+		amd64[i].SavesLink = false
+		for j := range amd64[i].Lines {
+			if amd64[i].Lines[j].Disassembled == slot.Disassembled {
+				amd64[i].Lines[j] = Line{Disassembled: "MOVQ AX, 8(SP)", Binary: binaryFromHex("48 89 44 24 08")}
+			}
+		}
+	}
+	modified, err = reserveInternalStackFrames(config.AMD64(), amd64)
+	require.NoError(t, err)
+	assert.Equal(t, "JMP last<>(SB)", modified[1].Lines[2].Disassembled)
+	generated, err = Generate(config.AMD64(), "", modified, GeneratorMeta{})
+	require.NoError(t, err)
+	assert.Contains(t, string(generated), "TEXT outer<>(SB), NOSPLIT|NOFRAME, $0-0")
+}
+
+// Which helpers get a frame is decided from the C code: those that call, and
+// those that use the link register for something else.
+func TestArm64HelpersThatChangeTheLinkRegisterSaveIt(t *testing.T) {
+	ret := Line{Assembly: "ret", Disassembled: "RET", Binary: wordToLineBinary(0xd65f03c0)}
+	functions := []Function{
+		{Name: "root", Lines: []Line{
+			{Disassembled: "CALL calls<>(SB)"}, {Disassembled: "CALL scratch<>(SB)"}, {Disassembled: "CALL plain<>(SB)"}, ret,
+		}},
+		{Name: "calls", Internal: true, Lines: []Line{
+			{Assembly: "str\tx30, [sp, #-16]!", Binary: wordToLineBinary(0xf81f0ffe)},
+			{Assembly: "bl\tplain", Disassembled: "CALL plain<>(SB)"},
+			{Assembly: "ldr\tx30, [sp], #16", Binary: wordToLineBinary(0xf84107fe)},
+			ret,
+		}},
+		{Name: "scratch", Internal: true, Lines: []Line{
+			{Assembly: "str\tx30, [sp, #-16]!", Binary: wordToLineBinary(0xf81f0ffe)},
+			{Assembly: "add\tx30, x0, x1", Disassembled: "ADD R1, R0, R30", Binary: wordToLineBinary(0x8b01001e)},
+			{Assembly: "mov\tx0, x30", Disassembled: "MOVD R30, R0", Binary: wordToLineBinary(0xaa1e03e0)},
+			{Assembly: "ldr\tx30, [sp], #16", Binary: wordToLineBinary(0xf84107fe)},
+			ret,
+		}},
+		{Name: "plain", Internal: true, Lines: []Line{
+			{Assembly: "add\tx0, x0, #1", Disassembled: "ADD $1, R0, R0", Binary: wordToLineBinary(0x91000400)},
+			ret,
+		}},
+	}
+
+	modified, err := ApplyTransforms(config.ARM64(), functions)
+	require.NoError(t, err)
+	assert.True(t, modified[1].SavesLink, "a helper that calls")
+	assert.True(t, modified[2].SavesLink, "a helper that uses the link register as a scratch")
+	assert.False(t, modified[3].SavesLink, "a helper that leaves the link register alone")
+	assert.False(t, modified[0].SavesLink, "the root has the frame cmd/asm gives it")
 }
 
 func TestRealignAmd64RootsOnlyWhenInstructionsRequireIt(t *testing.T) {

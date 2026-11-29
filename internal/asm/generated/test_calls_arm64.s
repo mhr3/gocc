@@ -283,67 +283,93 @@ TEXT ·Test_calls_big_frame_bytes(SB), 0, $32816-32
 TEXT ·test_calls_big_frame_stringInternal(SB), NOSPLIT|NOFRAME, $0-32
 	JMP ·Test_calls_big_frame_bytes(SB)
 
-// internal function, its stack space has been flattened into its caller's frame
-TEXT mix_with_locals<>(SB), NOSPLIT|NOFRAME, $0-0
+TEXT ·Test_calls_depths(SB), 0, $144-40
+	NO_LOCAL_POINTERS
+	MOVD p_base+0(FP), R0
+	MOVD p_len+8(FP), R1
+	MOVD p_cap+16(FP), R2
+	MOVD k+24(FP), R3
+	STP  (R30, R21), 16(RSP) // <--                                  // stp	x30, x21, [sp, #-32]!
+	MOVD R3, R2              // <--                                  // mov	x2, x3
+	STP  (R26, R19), 32(RSP) // <--                                  // stp	x26, x19, [sp, #16]
+	MOVD R3, R19             // <--                                  // mov	x19, x3
+	MOVD R1, R26             // <--                                  // mov	x26, x1
+	MOVD R0, R21             // <--                                  // mov	x21, x0
+	CALL window_sum<>(SB)    // <--                                  // bl	window_sum
+	ADD  $1, R19, R2         // <--                                  // add	x2, x19, #1
+	ADD  R0<<1, R0, R19      // <--                                  // add	x19, x0, x0, lsl #1
+	MOVD R21, R0             // <--                                  // mov	x0, x21
+	MOVD R26, R1             // <--                                  // mov	x1, x26
+	CALL window_chain<>(SB)  // <--                                  // bl	window_chain
+	ADD  R0, R19, R0         // <--                                  // add	x0, x19, x0
+	LDP  32(RSP), (R26, R19) // <--                                  // ldp	x26, x19, [sp, #16]
+	LDP  16(RSP), (R30, R21) // <--                                  // ldp	x30, x21, [sp], #32
+	MOVD R0, ret+32(FP)      // <--
+	RET                      // <--                                  // ret
+
+// internal function, its stack space has been flattened into its caller's frame;
+// its own frame keeps the return address where the Go runtime looks for it
+TEXT mix_with_locals<>(SB), NOSPLIT, $16-0
+	NO_LOCAL_POINTERS
 	NOP                       // (skipped)                            // sub	sp, sp, #96
-	STP  (R26, R19), 208(RSP) // <--                                  // stp	x26, x19, [sp, #80]
+	STP  (R26, R19), 240(RSP) // <--                                  // stp	x26, x19, [sp, #80]
 	MOVD R1, R19              // <--                                  // mov	x19, x1
 	MOVD R0, R26              // <--                                  // mov	x26, x0
 	CMP  $0, R1               // <--                                  // cmp	x1, #0
-	STP  (R30, R21), 192(RSP) // <--                                  // stp	x30, x21, [sp, #64]
+	STP  (R30, R21), 224(RSP) // <--                                  // stp	x30, x21, [sp, #64]
 	BLE  LBB1_3               // <--                                  // b.le	.LBB1_3
 	MOVD (R26), R8            // <--                                  // ldr	x8, [x26]
 	CMP  $1, R19              // <--                                  // cmp	x19, #1
 	ADD  R2, R8, R8           // <--                                  // add	x8, x8, x2
-	MOVD R8, 128(RSP)         // <--                                  // str	x8, [sp]
+	MOVD R8, 160(RSP)         // <--                                  // str	x8, [sp]
 	BNE  LBB1_4               // <--                                  // b.ne	.LBB1_4
-	STP  (R2, R2), 136(RSP)   // <--                                  // stp	x2, x2, [sp, #8]
-	STP  (R2, R2), 152(RSP)   // <--                                  // stp	x2, x2, [sp, #24]
-	MOVD R2, 168(RSP)         // <--                                  // str	x2, [sp, #40]
+	STP  (R2, R2), 168(RSP)   // <--                                  // stp	x2, x2, [sp, #8]
+	STP  (R2, R2), 184(RSP)   // <--                                  // stp	x2, x2, [sp, #24]
+	MOVD R2, 200(RSP)         // <--                                  // str	x2, [sp, #40]
 	JMP  LBB1_9               // <--                                  // b	.LBB1_9
 
 LBB1_3:
-	STP (R2, R2), 128(RSP) // <--                                  // stp	x2, x2, [sp]
+	STP (R2, R2), 160(RSP) // <--                                  // stp	x2, x2, [sp]
 	JMP LBB1_7             // <--                                  // b	.LBB1_7
 
 LBB1_4:
 	MOVD 8(R26), R8         // <--                                  // ldr	x8, [x26, #8]
 	CMP  $2, R19            // <--                                  // cmp	x19, #2
 	ADD  R2, R8, R8         // <--                                  // add	x8, x8, x2
-	MOVD R8, 136(RSP)       // <--                                  // str	x8, [sp, #8]
+	MOVD R8, 168(RSP)       // <--                                  // str	x8, [sp, #8]
 	BLS  LBB1_7             // <--                                  // b.ls	.LBB1_7
 	MOVD 16(R26), R8        // <--                                  // ldr	x8, [x26, #16]
 	CMP  $3, R19            // <--                                  // cmp	x19, #3
 	ADD  R2, R8, R8         // <--                                  // add	x8, x8, x2
-	MOVD R8, 144(RSP)       // <--                                  // str	x8, [sp, #16]
+	MOVD R8, 176(RSP)       // <--                                  // str	x8, [sp, #16]
 	BNE  LBB1_11            // <--                                  // b.ne	.LBB1_11
-	STP  (R2, R2), 152(RSP) // <--                                  // stp	x2, x2, [sp, #24]
-	MOVD R2, 168(RSP)       // <--                                  // str	x2, [sp, #40]
+	STP  (R2, R2), 184(RSP) // <--                                  // stp	x2, x2, [sp, #24]
+	MOVD R2, 200(RSP)       // <--                                  // str	x2, [sp, #40]
 	JMP  LBB1_9             // <--                                  // b	.LBB1_9
 
 LBB1_7:
-	STP (R2, R2), 144(RSP) // <--                                  // stp	x2, x2, [sp, #16]
+	STP (R2, R2), 176(RSP) // <--                                  // stp	x2, x2, [sp, #16]
 
 LBB1_8:
-	STP (R2, R2), 160(RSP) // <--                                  // stp	x2, x2, [sp, #32]
+	STP (R2, R2), 192(RSP) // <--                                  // stp	x2, x2, [sp, #32]
 
 LBB1_9:
 	MOVD ZR, R8       // <--                                  // mov	x8, xzr
-	MOVD R2, 176(RSP) // <--                                  // str	x2, [sp, #48]
+	MOVD R2, 208(RSP) // <--                                  // str	x2, [sp, #48]
 
 LBB1_10:
 	ADD  R2, R8, R8           // <--                                  // add	x8, x8, x2
-	ADD  $128, RSP, R0        // <--                                  // mov	x0, sp
+	ADD  $160, RSP, R0        // <--                                  // mov	x0, sp
 	MOVW $8, R1               // <--                                  // mov	w1, #8
-	MOVD R8, 184(RSP)         // <--                                  // str	x8, [sp, #56]
+	MOVD R8, 216(RSP)         // <--                                  // str	x8, [sp, #56]
 	CALL weighted_sum<>(SB)   // <--                                  // bl	weighted_sum
 	MOVD R0, R21              // <--                                  // mov	x21, x0
 	MOVD R26, R0              // <--                                  // mov	x0, x26
 	MOVD R19, R1              // <--                                  // mov	x1, x19
 	CALL weighted_sum<>(SB)   // <--                                  // bl	weighted_sum
 	SUB  R0, R21, R0          // <--                                  // sub	x0, x21, x0
-	LDP  208(RSP), (R26, R19) // <--                                  // ldp	x26, x19, [sp, #80]
-	LDP  192(RSP), (R30, R21) // <--                                  // ldp	x30, x21, [sp, #64]
+	LDP  240(RSP), (R26, R19) // <--                                  // ldp	x26, x19, [sp, #80]
+	LDP  224(RSP), (R30, R21) // <--                                  // ldp	x30, x21, [sp, #64]
 	NOP                       // (skipped)                            // add	sp, sp, #96
 	RET                       // <--                                  // ret
 
@@ -351,26 +377,26 @@ LBB1_11:
 	MOVD 24(R26), R8  // <--                                  // ldr	x8, [x26, #24]
 	CMP  $4, R19      // <--                                  // cmp	x19, #4
 	ADD  R2, R8, R8   // <--                                  // add	x8, x8, x2
-	MOVD R8, 152(RSP) // <--                                  // str	x8, [sp, #24]
+	MOVD R8, 184(RSP) // <--                                  // str	x8, [sp, #24]
 	BLS  LBB1_8       // <--                                  // b.ls	.LBB1_8
 	MOVD 32(R26), R8  // <--                                  // ldr	x8, [x26, #32]
 	CMP  $5, R19      // <--                                  // cmp	x19, #5
 	ADD  R2, R8, R8   // <--                                  // add	x8, x8, x2
-	MOVD R8, 160(RSP) // <--                                  // str	x8, [sp, #32]
+	MOVD R8, 192(RSP) // <--                                  // str	x8, [sp, #32]
 	BNE  LBB1_14      // <--                                  // b.ne	.LBB1_14
-	MOVD R2, 168(RSP) // <--                                  // str	x2, [sp, #40]
+	MOVD R2, 200(RSP) // <--                                  // str	x2, [sp, #40]
 	JMP  LBB1_9       // <--                                  // b	.LBB1_9
 
 LBB1_14:
 	MOVD 40(R26), R8  // <--                                  // ldr	x8, [x26, #40]
 	CMP  $6, R19      // <--                                  // cmp	x19, #6
 	ADD  R2, R8, R8   // <--                                  // add	x8, x8, x2
-	MOVD R8, 168(RSP) // <--                                  // str	x8, [sp, #40]
+	MOVD R8, 200(RSP) // <--                                  // str	x8, [sp, #40]
 	BLS  LBB1_9       // <--                                  // b.ls	.LBB1_9
 	MOVD 48(R26), R8  // <--                                  // ldr	x8, [x26, #48]
 	CMP  $7, R19      // <--                                  // cmp	x19, #7
 	ADD  R2, R8, R8   // <--                                  // add	x8, x8, x2
-	MOVD R8, 176(RSP) // <--                                  // str	x8, [sp, #48]
+	MOVD R8, 208(RSP) // <--                                  // str	x8, [sp, #48]
 	BNE  LBB1_17      // <--                                  // b.ne	.LBB1_17
 	MOVD ZR, R8       // <--                                  // mov	x8, xzr
 	JMP  LBB1_10      // <--                                  // b	.LBB1_10
@@ -653,32 +679,117 @@ LBB11_5:
 	MOVD  32800(RSP), R25 // <--                                  // ldr	x25, [sp], #16
 	RET                   // <--                                  // ret
 
-DATA scale_table_tbl<>+0x00(SB)/8, $0x3ff3c083126e978d
-DATA scale_table_tbl<>+0x08(SB)/8, $0x4002c3c9eecbfb16
-DATA scale_table_tbl<>+0x10(SB)/8, $0x400ba7525460aa65
-DATA scale_table_tbl<>+0x18(SB)/8, $0x4012456d5cfaacda
-GLOBL scale_table_tbl<>(SB), (RODATA|NOPTR), $32
+// internal function, its stack space has been flattened into its caller's frame
+TEXT window_sum<>(SB), NOSPLIT|NOFRAME, $0-0
+	NOP                 // (skipped)                            // sub	sp, sp, #48
+	CMP  $0, R1         // <--                                  // cmp	x1, #0
+	BLE  LBB13_7        // <--                                  // b.le	.LBB13_7
+	MOVD (R0), R8       // <--                                  // ldr	x8, [x0]
+	CMP  $1, R1         // <--                                  // cmp	x1, #1
+	MUL  R2, R8, R8     // <--                                  // mul	x8, x8, x2
+	MOVD R8, 120(RSP)   // <--                                  // str	x8, [sp, #40]
+	BEQ  LBB13_8        // <--                                  // b.eq	.LBB13_8
+	MOVD 8(R0), R8      // <--                                  // ldr	x8, [x0, #8]
+	CMP  $2, R1         // <--                                  // cmp	x1, #2
+	MADD R2, R8, R8, R8 // <--                                  // madd	x8, x8, x2, x8
+	MOVD R8, 112(RSP)   // <--                                  // str	x8, [sp, #32]
+	BLS  LBB13_9        // <--                                  // b.ls	.LBB13_9
+	MOVD 16(R0), R8     // <--                                  // ldr	x8, [x0, #16]
+	ADD  $2, R2, R9     // <--                                  // add	x9, x2, #2
+	CMP  $3, R1         // <--                                  // cmp	x1, #3
+	MUL  R9, R8, R8     // <--                                  // mul	x8, x8, x9
+	MOVD R8, 104(RSP)   // <--                                  // str	x8, [sp, #24]
+	BEQ  LBB13_10       // <--                                  // b.eq	.LBB13_10
+	MOVD 24(R0), R8     // <--                                  // ldr	x8, [x0, #24]
+	ADD  $3, R2, R9     // <--                                  // add	x9, x2, #3
+	CMP  $4, R1         // <--                                  // cmp	x1, #4
+	MUL  R9, R8, R8     // <--                                  // mul	x8, x8, x9
+	MOVD R8, 96(RSP)    // <--                                  // str	x8, [sp, #16]
+	BLS  LBB13_11       // <--                                  // b.ls	.LBB13_11
+	MOVD 32(R0), R8     // <--                                  // ldr	x8, [x0, #32]
+	ADD  $4, R2, R9     // <--                                  // add	x9, x2, #4
+	CMP  $5, R1         // <--                                  // cmp	x1, #5
+	MUL  R9, R8, R8     // <--                                  // mul	x8, x8, x9
+	MOVD R8, 88(RSP)    // <--                                  // str	x8, [sp, #8]
+	BNE  LBB13_13       // <--                                  // b.ne	.LBB13_13
+	MOVW $5, R8         // <--                                  // mov	w8, #5
+	JMP  LBB13_12       // <--                                  // b	.LBB13_12
+
+LBB13_7:
+	MOVD ZR, 120(RSP) // <--                                  // str	xzr, [sp, #40]
+
+LBB13_8:
+	ADD  $1, R2, R8   // <--                                  // add	x8, x2, #1
+	MOVD R8, 112(RSP) // <--                                  // str	x8, [sp, #32]
+
+LBB13_9:
+	LSL  $1, R2, R8   // <--                                  // lsl	x8, x2, #1
+	ADD  $4, R8, R8   // <--                                  // add	x8, x8, #4
+	MOVD R8, 104(RSP) // <--                                  // str	x8, [sp, #24]
+
+LBB13_10:
+	ADD  R2<<1, R2, R8 // <--                                  // add	x8, x2, x2, lsl #1
+	ADD  $9, R8, R8    // <--                                  // add	x8, x8, #9
+	MOVD R8, 96(RSP)   // <--                                  // str	x8, [sp, #16]
+
+LBB13_11:
+	LSL  $2, R2, R8  // <--                                  // lsl	x8, x2, #2
+	ADD  $16, R8, R9 // <--                                  // add	x9, x8, #16
+	MOVW $5, R8      // <--                                  // mov	w8, #5
+	MOVD R9, 88(RSP) // <--                                  // str	x9, [sp, #8]
+
+LBB13_12:
+	ADD  $5, R2, R9    // <--                                  // add	x9, x2, #5
+	MUL  R9, R8, R8    // <--                                  // mul	x8, x8, x9
+	MOVD R8, 80(RSP)   // <--                                  // str	x8, [sp]
+	MOVD 120(RSP), R8  // <--                                  // ldr	x8, [sp, #40]
+	MOVD 112(RSP), R9  // <--                                  // ldr	x9, [sp, #32]
+	MOVD 104(RSP), R10 // <--                                  // ldr	x10, [sp, #24]
+	MOVD 96(RSP), R11  // <--                                  // ldr	x11, [sp, #16]
+	MOVD 88(RSP), R12  // <--                                  // ldr	x12, [sp, #8]
+	MOVD 80(RSP), R13  // <--                                  // ldr	x13, [sp], #48
+	ADD  R8, R9, R8    // <--                                  // add	x8, x9, x8
+	ADD  R10, R11, R9  // <--                                  // add	x9, x11, x10
+	ADD  R8, R9, R8    // <--                                  // add	x8, x9, x8
+	ADD  R12, R13, R9  // <--                                  // add	x9, x13, x12
+	ADD  R8, R9, R0    // <--                                  // add	x0, x9, x8
+	RET                // <--                                  // ret
+
+LBB13_13:
+	MOVD 40(R0), R8 // <--                                  // ldr	x8, [x0, #40]
+	JMP  LBB13_12   // <--                                  // b	.LBB13_12
+
+// internal function, its stack space has been flattened into its caller's frame;
+// its own frame keeps the return address where the Go runtime looks for it
+TEXT window_chain<>(SB), NOSPLIT, $16-0
+	NO_LOCAL_POINTERS
+	STP  (R30, R19), 160(RSP)   // <--                                  // stp	x30, x19, [sp, #-16]!
+	MOVD R2, R19                // <--                                  // mov	x19, x2
+	CALL window_sum<>(SB)       // <--                                  // bl	window_sum
+	EOR  R19, R0, R0            // <--                                  // eor	x0, x0, x19
+	LDP  160(RSP), (R30, R19)   // <--                                  // ldp	x30, x19, [sp], #16
+	RET  halve_less_seven<>(SB) // <--                                  // b	halve_less_seven
 
 // internal function, its stack space has been flattened into its caller's frame
 TEXT weighted_sum<>(SB), NOSPLIT|NOFRAME, $0-0
 	CMP  $1, R1  // <--                                  // cmp	x1, #1
-	BLT  LBB12_3 // <--                                  // b.lt	.LBB12_3
-	BNE  LBB12_4 // <--                                  // b.ne	.LBB12_4
+	BLT  LBB15_3 // <--                                  // b.lt	.LBB15_3
+	BNE  LBB15_4 // <--                                  // b.ne	.LBB15_4
 	MOVD ZR, R9  // <--                                  // mov	x9, xzr
 	MOVD ZR, R8  // <--                                  // mov	x8, xzr
-	JMP  LBB12_7 // <--                                  // b	.LBB12_7
+	JMP  LBB15_7 // <--                                  // b	.LBB15_7
 
-LBB12_3:
+LBB15_3:
 	MOVD ZR, R0 // <--                                  // mov	x0, xzr
 	RET         // <--                                  // ret
 
-LBB12_4:
+LBB15_4:
 	MOVD ZR, R11     // <--                                  // mov	x11, xzr
 	MOVD ZR, R8      // <--                                  // mov	x8, xzr
 	MOVD ZR, R10     // <--                                  // mov	x10, xzr
 	AND  $-2, R1, R9 // <--                                  // and	x9, x1, #0xfffffffffffffffe
 
-LBB12_5:
+LBB15_5:
 	ADD  R11<<3, R0, R12    // <--                                  // add	x12, x0, x11, lsl #3
 	ADD  $2, R11, R14       // <--                                  // add	x14, x11, #2
 	CMP  R14, R9            // <--                                  // cmp	x9, x14
@@ -687,18 +798,32 @@ LBB12_5:
 	MADD R14, R10, R12, R10 // <--                                  // madd	x10, x12, x14, x10
 	ADD  R8, R11, R8        // <--                                  // add	x8, x11, x8
 	MOVD R14, R11           // <--                                  // mov	x11, x14
-	BNE  LBB12_5            // <--                                  // b.ne	.LBB12_5
+	BNE  LBB15_5            // <--                                  // b.ne	.LBB15_5
 	ADD  R8, R10, R8        // <--                                  // add	x8, x10, x8
 	CMP  R1, R9             // <--                                  // cmp	x9, x1
-	BEQ  LBB12_8            // <--                                  // b.eq	.LBB12_8
+	BEQ  LBB15_8            // <--                                  // b.eq	.LBB15_8
 
-LBB12_7:
+LBB15_7:
 	MOVD (R0)(R9<<3), R10 // <--                                  // ldr	x10, [x0, x9, lsl #3]
 	ADD  $1, R9, R9       // <--                                  // add	x9, x9, #1
 	CMP  R9, R1           // <--                                  // cmp	x1, x9
 	MADD R9, R8, R10, R8  // <--                                  // madd	x8, x10, x9, x8
-	BNE  LBB12_7          // <--                                  // b.ne	.LBB12_7
+	BNE  LBB15_7          // <--                                  // b.ne	.LBB15_7
 
-LBB12_8:
+LBB15_8:
 	MOVD R8, R0 // <--                                  // mov	x0, x8
 	RET         // <--                                  // ret
+
+DATA scale_table_tbl<>+0x00(SB)/8, $0x3ff3c083126e978d
+DATA scale_table_tbl<>+0x08(SB)/8, $0x4002c3c9eecbfb16
+DATA scale_table_tbl<>+0x10(SB)/8, $0x400ba7525460aa65
+DATA scale_table_tbl<>+0x18(SB)/8, $0x4012456d5cfaacda
+GLOBL scale_table_tbl<>(SB), (RODATA|NOPTR), $32
+
+// internal function, its stack space has been flattened into its caller's frame
+TEXT halve_less_seven<>(SB), NOSPLIT|NOFRAME, $0-0
+	CMP  $0, R0     // <--                                  // cmp	x0, #0
+	CINC LT, R0, R8 // <--                                  // cinc	x8, x0, lt
+	ASR  $1, R8, R8 // <--                                  // asr	x8, x8, #1
+	SUB  $7, R8, R0 // <--                                  // sub	x0, x8, #7
+	RET             // <--                                  // ret

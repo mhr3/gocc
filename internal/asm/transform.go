@@ -443,6 +443,7 @@ func checkStackManipulation(arch *config.Arch, function Function) (Function, err
 			function = rewriteStackOpsWithLinkage(arch, archInfo, layout, function, false)
 			function.HiddenStackSize = function.LocalsSize
 			function.LocalsSize = 0
+			function.SavesLink = layout.LinkRegisterChanged
 			return function, nil
 		}
 		return checkStackUnified(arch, function)

@@ -89,6 +89,12 @@ type Function struct {
 	Lines           []Line  `json:"lines"`
 	LocalsSize      int     `json:"localsSize,omitempty"`
 	HiddenStackSize int     `json:"hiddenStackSize,omitempty"`
+	// SavesLink marks an internal ARM64 helper that changes the link register:
+	// it calls another helper or uses the register as a scratch. Such a helper
+	// gets a Go frame of its own (arm64HelperFrame bytes), whose prologue puts
+	// the return address on the stack. That is where the runtime looks for it
+	// when it unwinds the stack from inside the helper, for a CPU profile.
+	SavesLink bool `json:"savesLink,omitempty"`
 	// StackAlign is the stack alignment the C code depends on, when its
 	// instructions require more than the 8 bytes Go guarantees on AMD64. A
 	// non-zero value makes the generated prologue realign SP within the frame

@@ -36,7 +36,7 @@ func init() {
 	command.PersistentFlags().String("server", "", "address of a gocc webserver to compile on, instead of this machine (default: $GOCC_SERVER)")
 	command.PersistentFlags().BoolP("local", "l", false, "compile on this machine even when a server is given")
 	command.PersistentFlags().Bool("with-os-tag", false, "generate OS-specific build tags")
-	command.PersistentFlags().Bool("with-internal-functions", false, "enable compiler-emitted internal helper functions")
+	command.PersistentFlags().Bool("with-internal-functions", false, "enable compiler-emitted internal helper functions (experimental)")
 }
 
 func main() {
