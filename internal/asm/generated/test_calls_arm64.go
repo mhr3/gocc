@@ -33,3 +33,6 @@ func Test_calls_big_frame_string(p string) int64 {
 //
 //go:noescape
 func test_calls_big_frame_stringInternal(p string, _ int) int64
+
+//go:noescape
+func Test_calls_depths(p []int64, k int64) int64

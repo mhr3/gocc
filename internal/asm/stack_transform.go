@@ -95,6 +95,10 @@ type StackLayout struct {
 	// kept as fixed-slot moves even when callee-saved registers are otherwise
 	// removable (for example the ARM64 link register when the body reuses it).
 	RetainedSaves map[int]bool
+
+	// LinkRegisterChanged reports that the ARM64 body writes X30 other than to
+	// save and restore it: it makes a call or uses the register as a scratch.
+	LinkRegisterChanged bool
 }
 
 // ArchStackInfo provides architecture-specific stack details
@@ -716,6 +720,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 
 	// Saves that must stay even though the register is callee-saved in C.
 	linkRegisterScratch := archInfo.Name() == "arm64" && arm64LinkRegisterScratch(lines, ops)
+	layout.LinkRegisterChanged = linkRegisterScratch
 	retain := func(op *StackOp) bool {
 		return linkRegisterScratch && stackOpTouches(op, "x30")
 	}
@@ -1718,19 +1723,42 @@ func assignInternalFunctionOwners(functions []Function) ([]int, error) {
 	return owners, nil
 }
 
-// helperCallDepths returns, for every internal helper owned by root, the
-// minimum and maximum number of x86 CALL return addresses that sit between
-// the root's SP and the helper's SP. A tail call (JMP) reuses the caller's
-// return address, so it does not add depth.
-func helperCallDepths(functions []Function, rootIdx int, owners []int) (minDepth, maxDepth map[int]int) {
+// arm64HelperLocals is the frame an internal ARM64 helper is declared with
+// when it has one (Function.SavesLink), and arm64HelperFrame what cmd/asm
+// allocates for it: the return address below those locals and the frame
+// pointer of the caller above them. Nothing uses the locals. They are there
+// because cmd/asm gives a function without any a frame only when it sees a
+// call in it, and takes frames in steps of 16.
+const (
+	arm64HelperLocals = 16
+	arm64HelperFrame  = arm64HelperLocals + 16
+)
+
+// helperStackDepths returns, for every internal helper owned by root, the
+// least and the greatest distance in bytes from the root's stack pointer down
+// to the one the helper's body runs with, over the ways the helper is reached.
+//
+// On AMD64 every CALL pushes a return address. On ARM64 a call leaves the
+// stack pointer alone, and a helper with a frame of its own lowers it for its
+// body. On both, a tail call starts its target with the stack pointer the
+// caller was entered with.
+func helperStackDepths(arch *config.Arch, functions []Function, rootIdx int, owners []int) (minDepth, maxDepth map[int]int) {
 	functionByName := make(map[string]int, len(functions))
 	for i := range functions {
 		functionByName[functions[i].Name] = i
 	}
+	// ownFrame is how far a function lowers the stack pointer between its
+	// entry and its body. The root's body is what the depths are measured from.
+	ownFrame := func(idx int) int {
+		if arch.Name == "arm64" && functions[idx].Internal && functions[idx].SavesLink {
+			return arm64HelperFrame
+		}
+		return 0
+	}
 	minDepth = make(map[int]int)
 	maxDepth = make(map[int]int)
-	var visit func(callerIdx, depth int)
-	visit = func(callerIdx, depth int) {
+	var visit func(callerIdx, entry int)
+	visit = func(callerIdx, entry int) {
 		for _, line := range functions[callerIdx].Lines {
 			target, ok := BranchTarget(line)
 			if !ok {
@@ -1740,21 +1768,25 @@ func helperCallDepths(functions []Function, rootIdx int, owners []int) (minDepth
 			if !exists || owners[targetIdx] != rootIdx {
 				continue
 			}
-			targetDepth := depth
+			targetEntry := entry
 			if strings.HasPrefix(line.Disassembled, "CALL ") {
-				targetDepth++
+				targetEntry += ownFrame(callerIdx)
+				if arch.Name == "amd64" {
+					targetEntry += 8
+				}
 			}
+			depth := targetEntry + ownFrame(targetIdx)
 			lo, seen := minDepth[targetIdx]
-			if seen && targetDepth >= lo && targetDepth <= maxDepth[targetIdx] {
+			if seen && depth >= lo && depth <= maxDepth[targetIdx] {
 				continue
 			}
-			if !seen || targetDepth < lo {
-				minDepth[targetIdx] = targetDepth
+			if !seen || depth < lo {
+				minDepth[targetIdx] = depth
 			}
-			if !seen || targetDepth > maxDepth[targetIdx] {
-				maxDepth[targetIdx] = targetDepth
+			if !seen || depth > maxDepth[targetIdx] {
+				maxDepth[targetIdx] = depth
 			}
-			visit(targetIdx, targetDepth)
+			visit(targetIdx, targetEntry)
 		}
 	}
 	visit(rootIdx, 0)
@@ -1941,37 +1973,34 @@ func reserveInternalStackFrames(arch *config.Arch, functions []Function) ([]Func
 			continue
 		}
 
-		rootLocals := functions[rootIdx].LocalsSize
+		// A helper's stack pointer is below its root's: on AMD64 by the
+		// return addresses that the calls on the way pushed, on ARM64 by the
+		// frames of the helpers on the way that have one, its own included.
+		// The C code addresses its slots from its own stack pointer, so that
+		// distance goes into every one of them. A helper reached at several
+		// depths gets room for its frame at each.
+		//
+		// On AMD64 the C code expects its own SP to be aligned after the
+		// prologue, so each helper's slots are placed for that to hold at
+		// every depth the helper is reached at. On ARM64 the depths are
+		// multiples of 16, which is all the alignment there is.
+		minDepth, maxDepth := helperStackDepths(arch, functions, rootIdx, owners)
+		// The root's own locals begin at 16(RSP) on ARM64 (see
+		// rewriteStackOpsWithLinkage), at 0(SP) on AMD64.
+		base := 0
 		if arch.Name == "arm64" {
-			// BL does not touch SP, and Go keeps RSP 16-byte aligned, so every
-			// helper sees the same SP as its root. Slots start above the root's
-			// locals, which begin at 16(RSP) (see rewriteStackOpsWithLinkage).
-			reserved := 0
-			for helperIdx := range functions {
-				if owners[helperIdx] != rootIdx || functions[helperIdx].HiddenStackSize == 0 {
-					continue
-				}
-				reserved += -reserved & 15
-				functions[helperIdx].Lines = shiftArm64CStackRefs(functions[helperIdx].Lines, rootLocals+16+reserved)
-				reserved += functions[helperIdx].HiddenStackSize
-			}
-			reserved += -reserved & 15
-			functions[rootIdx].LocalsSize = rootLocals + reserved
-			continue
+			base = 16
 		}
-
-		// Every x86 CALL pushes an 8-byte return address, so a helper's SP is
-		// 8*depth below the root's realigned SP. The C code expects its own SP to
-		// be aligned after the prologue, so each helper's slot bias is chosen so
-		// that bias-8*depth is aligned for every depth the helper is reached at.
-		minDepth, maxDepth := helperCallDepths(functions, rootIdx, owners)
-		reserved := rootLocals
+		reserved := functions[rootIdx].LocalsSize
 		for helperIdx := range functions {
 			if owners[helperIdx] != rootIdx || functions[helperIdx].HiddenStackSize == 0 {
 				continue
 			}
 			helper := &functions[helperIdx]
-			required := aligns[helperIdx]
+			required := 0
+			if arch.Name == "amd64" {
+				required = aligns[helperIdx]
+			}
 			if required > functions[rootIdx].StackAlign {
 				// The root's realigned SP is the base every helper slot is
 				// measured from, so it must satisfy the strictest helper.
@@ -1982,21 +2011,40 @@ func reserveInternalStackFrames(arch *config.Arch, functions []Function) ([]Func
 				align = 16
 			}
 			lo, hi := minDepth[helperIdx], maxDepth[helperIdx]
-			if (hi-lo)*8%align != 0 && required > 0 {
+			if (hi-lo)%align != 0 && required > 0 {
 				return nil, fmt.Errorf(
-					"internal helper %q is called at depths %d and %d, which cannot both satisfy its %d-byte stack alignment",
-					helper.Name, lo, hi, align,
+					"internal helper %q runs %d and %d bytes below the stack pointer of %q, which cannot both satisfy its %d-byte stack alignment",
+					helper.Name, lo, hi, functions[rootIdx].Name, align,
 				)
 			}
 			reserved += -reserved & (align - 1)
-			bias := reserved + 8*hi
-			for lineIdx := range helper.Lines {
-				helper.Lines[lineIdx] = shiftAmd64CStackRef(helper.Lines[lineIdx], bias)
+			bias := base + reserved + hi
+			if arch.Name == "arm64" {
+				helper.Lines = shiftArm64CStackRefs(helper.Lines, bias)
+			} else {
+				for lineIdx := range helper.Lines {
+					helper.Lines[lineIdx] = shiftAmd64CStackRef(helper.Lines[lineIdx], bias)
+				}
 			}
-			reserved += helper.HiddenStackSize + 8*(hi-lo)
+			reserved += helper.HiddenStackSize + hi - lo
 		}
 		reserved += -reserved & 15
 		functions[rootIdx].LocalsSize = reserved
+	}
+
+	if arch.Name == "arm64" {
+		// A helper with a frame has to leave it before a tail call. RET with
+		// a target is that: the epilogue, then a jump.
+		for idx := range functions {
+			if !functions[idx].Internal || !functions[idx].SavesLink {
+				continue
+			}
+			for lineIdx, line := range functions[idx].Lines {
+				if target, ok := BranchTarget(line); ok && strings.HasPrefix(line.Disassembled, "JMP ") {
+					functions[idx].Lines[lineIdx].Disassembled = fmt.Sprintf("RET %s<>(SB)", target)
+				}
+			}
+		}
 	}
 	return functions, nil
 }

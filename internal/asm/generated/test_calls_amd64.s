@@ -285,6 +285,37 @@ TEXT ·Test_calls_big_frame_bytes(SB), 0, $32800-32
 TEXT ·test_calls_big_frame_stringInternal(SB), NOSPLIT|NOFRAME, $0-32
 	JMP ·Test_calls_big_frame_bytes(SB)
 
+TEXT ·Test_calls_depths(SB), 0, $144-40
+	NO_LOCAL_POINTERS
+	MOVQ p_base+0(FP), DI
+	MOVQ p_len+8(FP), SI
+	MOVQ p_cap+16(FP), DX
+	MOVQ k+24(FP), CX
+	MOVQ R15, 32(SP)        // <--                                  // push	r15
+	MOVQ R14, 24(SP)        // <--                                  // push	r14
+	MOVQ R12, 16(SP)        // <--                                  // push	r12
+	MOVQ BX, 8(SP)          // <--                                  // push	rbx
+	MOVQ AX, 0(SP)          // <--                                  // push	rax
+	MOVQ CX, BX             // <--                                  // mov	rbx, rcx
+	MOVQ SI, R14            // <--                                  // mov	r14, rsi
+	MOVQ DI, R15            // <--                                  // mov	r15, rdi
+	MOVQ CX, DX             // <--                                  // mov	rdx, rcx
+	CALL window_sum<>(SB)   // <--                                  // call	window_sum
+	LEAQ 0(AX)(AX*2), R12   // <--                                  // lea	r12, [rax + 2*rax]
+	INCQ BX                 // <--                                  // inc	rbx
+	MOVQ R15, DI            // <--                                  // mov	rdi, r15
+	MOVQ R14, SI            // <--                                  // mov	rsi, r14
+	MOVQ BX, DX             // <--                                  // mov	rdx, rbx
+	CALL window_chain<>(SB) // <--                                  // call	window_chain
+	ADDQ R12, AX            // <--                                  // add	rax, r12
+	NOP                     // (skipped)                            // add	rsp, 8
+	MOVQ 8(SP), BX          // <--                                  // pop	rbx
+	MOVQ 16(SP), R12        // <--                                  // pop	r12
+	MOVQ 24(SP), R14        // <--                                  // pop	r14
+	MOVQ 32(SP), R15        // <--                                  // pop	r15
+	MOVQ AX, ret+32(FP)     // <--
+	RET                     // <--                                  // ret
+
 // internal function, its stack space has been flattened into its caller's frame
 TEXT mix_with_locals<>(SB), NOSPLIT|NOFRAME, $0-0
 	MOVQ  R15, 216(SP)  // <--                                  // push	r15
@@ -670,50 +701,122 @@ LBB11_9:
 	NOP                          // (skipped)                            // add	rsp, 32776
 	RET                          // <--                                  // ret
 
-DATA LCPI12_0<>+0x00(SB)/8, $0x0000000000000000
-DATA LCPI12_0<>+0x08(SB)/8, $0x0000000000000001
-GLOBL LCPI12_0<>(SB), (RODATA|NOPTR), $16
+// internal function, its stack space has been flattened into its caller's frame
+TEXT window_sum<>(SB), NOSPLIT|NOFRAME, $0-0
+	NOP                // (skipped)                            // sub	rsp, 72
+	TESTQ SI, SI       // <--                                  // test	rsi, rsi
+	JLE   LBB13_1      // <--                                  // jle	.LBB13_1
+	MOVQ  0(DI), AX    // <--                                  // mov	rax, qword ptr [rdi]
+	IMULQ DX, AX       // <--                                  // imul	rax, rdx
+	MOVQ  AX, 96(SP)   // <--                                  // mov	qword ptr [rsp + 32], rax
+	CMPQ  SI, $0x1     // <--                                  // cmp	rsi, 1
+	JE    LBB13_3      // <--                                  // je	.LBB13_3
+	LEAQ  0x1(DX), AX  // <--                                  // lea	rax, [rdx + 1]
+	IMULQ 0x8(DI), AX  // <--                                  // imul	rax, qword ptr [rdi + 8]
+	MOVQ  AX, 120(SP)  // <--                                  // mov	qword ptr [rsp + 56], rax
+	CMPQ  SI, $0x2     // <--                                  // cmp	rsi, 2
+	JBE   LBB13_5      // <--                                  // jbe	.LBB13_5
+	LEAQ  0x2(DX), AX  // <--                                  // lea	rax, [rdx + 2]
+	IMULQ 0x10(DI), AX // <--                                  // imul	rax, qword ptr [rdi + 16]
+	MOVQ  AX, 80(SP)   // <--                                  // mov	qword ptr [rsp + 16], rax
+	CMPQ  SI, $0x3     // <--                                  // cmp	rsi, 3
+	JE    LBB13_7      // <--                                  // je	.LBB13_7
+	LEAQ  0x3(DX), AX  // <--                                  // lea	rax, [rdx + 3]
+	IMULQ 0x18(DI), AX // <--                                  // imul	rax, qword ptr [rdi + 24]
+	MOVQ  AX, 112(SP)  // <--                                  // mov	qword ptr [rsp + 48], rax
+	CMPQ  SI, $0x4     // <--                                  // cmp	rsi, 4
+	JBE   LBB13_9      // <--                                  // jbe	.LBB13_9
+	LEAQ  0x4(DX), AX  // <--                                  // lea	rax, [rdx + 4]
+	IMULQ 0x20(DI), AX // <--                                  // imul	rax, qword ptr [rdi + 32]
+	MOVQ  AX, 64(SP)   // <--                                  // mov	qword ptr [rsp], rax
+	MOVL  $0x5, AX     // <--                                  // mov	eax, 5
+	CMPQ  SI, $0x5     // <--                                  // cmp	rsi, 5
+	JE    LBB13_12     // <--                                  // je	.LBB13_12
+	MOVQ  0x28(DI), AX // <--                                  // mov	rax, qword ptr [rdi + 40]
+	JMP   LBB13_12     // <--                                  // jmp	.LBB13_12
 
-DATA LCPI12_1<>+0x00(SB)/8, $0x0000000000000003
-DATA LCPI12_1<>+0x08(SB)/8, $0x0000000000000003
-GLOBL LCPI12_1<>(SB), (RODATA|NOPTR), $16
+LBB13_1:
+	MOVQ $0x0, 96(SP) // <--                                  // mov	qword ptr [rsp + 32], 0
 
-DATA LCPI12_2<>+0x00(SB)/8, $0x0000000000000004
-DATA LCPI12_2<>+0x08(SB)/8, $0x0000000000000004
-GLOBL LCPI12_2<>(SB), (RODATA|NOPTR), $16
+LBB13_3:
+	LEAQ 0x1(DX), AX // <--                                  // lea	rax, [rdx + 1]
+	MOVQ AX, 120(SP) // <--                                  // mov	qword ptr [rsp + 56], rax
 
-DATA scale_table_tbl<>+0x00(SB)/8, $0x3ff3c083126e978d
-DATA scale_table_tbl<>+0x08(SB)/8, $0x4002c3c9eecbfb16
-DATA scale_table_tbl<>+0x10(SB)/8, $0x400ba7525460aa65
-DATA scale_table_tbl<>+0x18(SB)/8, $0x4012456d5cfaacda
-GLOBL scale_table_tbl<>(SB), (RODATA|NOPTR), $32
+LBB13_5:
+	LEAQ 0x4(DX*2), AX // <--                                  // lea	rax, [2*rdx + 4]
+	MOVQ AX, 80(SP)    // <--                                  // mov	qword ptr [rsp + 16], rax
+
+LBB13_7:
+	LEAQ 0(DX)(DX*2), AX // <--                                  // lea	rax, [rdx + 2*rdx]
+	ADDQ $0x9, AX        // <--                                  // add	rax, 9
+	MOVQ AX, 112(SP)     // <--                                  // mov	qword ptr [rsp + 48], rax
+
+LBB13_9:
+	LEAQ 0x10(DX*4), AX // <--                                  // lea	rax, [4*rdx + 16]
+	MOVQ AX, 64(SP)     // <--                                  // mov	qword ptr [rsp], rax
+	MOVL $0x5, AX       // <--                                  // mov	eax, 5
+
+LBB13_12:
+	ADDQ  $0x5, DX    // <--                                  // add	rdx, 5
+	IMULQ AX, DX      // <--                                  // imul	rdx, rax
+	MOVQ  DX, 128(SP) // <--                                  // mov	qword ptr [rsp + 64], rdx
+	MOVQ  96(SP), AX  // <--                                  // mov	rax, qword ptr [rsp + 32]
+	ADDQ  120(SP), AX // <--                                  // add	rax, qword ptr [rsp + 56]
+	ADDQ  80(SP), AX  // <--                                  // add	rax, qword ptr [rsp + 16]
+	ADDQ  112(SP), AX // <--                                  // add	rax, qword ptr [rsp + 48]
+	ADDQ  64(SP), AX  // <--                                  // add	rax, qword ptr [rsp]
+	ADDQ  128(SP), AX // <--                                  // add	rax, qword ptr [rsp + 64]
+	NOP               // (skipped)                            // add	rsp, 72
+	RET               // <--                                  // ret
+
+// internal function, its stack space has been flattened into its caller's frame
+TEXT window_chain<>(SB), NOSPLIT|NOFRAME, $0-0
+	MOVQ BX, 136(SP)            // <--                                  // push	rbx
+	MOVQ DX, BX                 // <--                                  // mov	rbx, rdx
+	CALL window_sum<>(SB)       // <--                                  // call	window_sum
+	XORQ AX, BX                 // <--                                  // xor	rbx, rax
+	MOVQ BX, DI                 // <--                                  // mov	rdi, rbx
+	MOVQ 136(SP), BX            // <--                                  // pop	rbx
+	JMP  halve_less_seven<>(SB) // <--                                  // jmp	halve_less_seven
+
+DATA LCPI15_0<>+0x00(SB)/8, $0x0000000000000000
+DATA LCPI15_0<>+0x08(SB)/8, $0x0000000000000001
+GLOBL LCPI15_0<>(SB), (RODATA|NOPTR), $16
+
+DATA LCPI15_1<>+0x00(SB)/8, $0x0000000000000003
+DATA LCPI15_1<>+0x08(SB)/8, $0x0000000000000003
+GLOBL LCPI15_1<>(SB), (RODATA|NOPTR), $16
+
+DATA LCPI15_2<>+0x00(SB)/8, $0x0000000000000004
+DATA LCPI15_2<>+0x08(SB)/8, $0x0000000000000004
+GLOBL LCPI15_2<>(SB), (RODATA|NOPTR), $16
 
 // internal function, its stack space has been flattened into its caller's frame
 TEXT weighted_sum<>(SB), NOSPLIT|NOFRAME, $0-0
 	TESTQ SI, SI   // <--                                  // test	rsi, rsi
-	JLE   LBB12_1  // <--                                  // jle	.LBB12_1
+	JLE   LBB15_1  // <--                                  // jle	.LBB15_1
 	CMPQ  SI, $0x4 // <--                                  // cmp	rsi, 4
-	JAE   LBB12_5  // <--                                  // jae	.LBB12_5
+	JAE   LBB15_5  // <--                                  // jae	.LBB15_5
 	XORL  CX, CX   // <--                                  // xor	ecx, ecx
 	XORL  AX, AX   // <--                                  // xor	eax, eax
-	JMP   LBB12_8  // <--                                  // jmp	.LBB12_8
+	JMP   LBB15_8  // <--                                  // jmp	.LBB15_8
 
-LBB12_1:
+LBB15_1:
 	XORL AX, AX // <--                                  // xor	eax, eax
 	RET         // <--                                  // ret
 
-LBB12_5:
+LBB15_5:
 	MOVQ SI, CX             // <--                                  // mov	rcx, rsi
 	ANDQ $-0x4, CX          // <--                                  // and	rcx, -4
 	PXOR X0, X0             // <--                                  // pxor	xmm0, xmm0
-	MOVO LCPI12_0<>(SB), X1 // <--                                  // movdqa	xmm1, xmmword ptr [rip + .LCPI12_0]
+	MOVO LCPI15_0<>(SB), X1 // <--                                  // movdqa	xmm1, xmmword ptr [rip + .LCPI15_0]
 	XORL AX, AX             // <--                                  // xor	eax, eax
 	LONG $0xd2760f66        // PCMPEQD X2, X2                       // pcmpeqd	xmm2, xmm2
-	MOVO LCPI12_1<>(SB), X4 // <--                                  // movdqa	xmm4, xmmword ptr [rip + .LCPI12_1]
-	MOVO LCPI12_2<>(SB), X5 // <--                                  // movdqa	xmm5, xmmword ptr [rip + .LCPI12_2]
+	MOVO LCPI15_1<>(SB), X4 // <--                                  // movdqa	xmm4, xmmword ptr [rip + .LCPI15_1]
+	MOVO LCPI15_2<>(SB), X5 // <--                                  // movdqa	xmm5, xmmword ptr [rip + .LCPI15_2]
 	PXOR X3, X3             // <--                                  // pxor	xmm3, xmm3
 
-LBB12_6:
+LBB15_6:
 	LONG   $0x6f0f44f3; WORD $0xc704 // MOVDQU 0(DI)(AX*8), X8               // movdqu	xmm8, xmmword ptr [rdi + 8*rax]
 	LONG   $0x746f0ff3; WORD $0x10c7 // MOVDQU 0x10(DI)(AX*8), X6            // movdqu	xmm6, xmmword ptr [rdi + 8*rax + 16]
 	LONG   $0x6f0f4466; BYTE $0xc9   // MOVDQA X1, X9                        // movdqa	xmm9, xmm1
@@ -745,19 +848,19 @@ LBB12_6:
 	ADDQ   $0x4, AX                  // <--                                  // add	rax, 4
 	PADDQ  X5, X1                    // <--                                  // paddq	xmm1, xmm5
 	CMPQ   CX, AX                    // <--                                  // cmp	rcx, rax
-	JNE    LBB12_6                   // <--                                  // jne	.LBB12_6
+	JNE    LBB15_6                   // <--                                  // jne	.LBB15_6
 	PADDQ  X0, X3                    // <--                                  // paddq	xmm3, xmm0
 	PSHUFD $0xee, X3, X0             // <--                                  // pshufd	xmm0, xmm3, 238
 	PADDQ  X3, X0                    // <--                                  // paddq	xmm0, xmm3
 	MOVQ   X0, AX                    // <--                                  // movq	rax, xmm0
 	CMPQ   CX, SI                    // <--                                  // cmp	rcx, rsi
-	JE     LBB12_2                   // <--                                  // je	.LBB12_2
+	JE     LBB15_2                   // <--                                  // je	.LBB15_2
 
-LBB12_8:
+LBB15_8:
 	NEGQ SI // <--                                  // neg	rsi
 	INCQ CX // <--                                  // inc	rcx
 
-LBB12_9:
+LBB15_9:
 	MOVQ  -0x8(DI)(CX*8), DX // <--                                  // mov	rdx, qword ptr [rdi + 8*rcx - 8]
 	IMULQ CX, DX             // <--                                  // imul	rdx, rcx
 	ADDQ  DX, AX             // <--                                  // add	rax, rdx
@@ -765,7 +868,22 @@ LBB12_9:
 	INCQ  DX                 // <--                                  // inc	rdx
 	INCQ  CX                 // <--                                  // inc	rcx
 	CMPQ  DX, $0x1           // <--                                  // cmp	rdx, 1
-	JNE   LBB12_9            // <--                                  // jne	.LBB12_9
+	JNE   LBB15_9            // <--                                  // jne	.LBB15_9
 
-LBB12_2:
+LBB15_2:
 	RET // <--                                  // ret
+
+DATA scale_table_tbl<>+0x00(SB)/8, $0x3ff3c083126e978d
+DATA scale_table_tbl<>+0x08(SB)/8, $0x4002c3c9eecbfb16
+DATA scale_table_tbl<>+0x10(SB)/8, $0x400ba7525460aa65
+DATA scale_table_tbl<>+0x18(SB)/8, $0x4012456d5cfaacda
+GLOBL scale_table_tbl<>(SB), (RODATA|NOPTR), $32
+
+// internal function, its stack space has been flattened into its caller's frame
+TEXT halve_less_seven<>(SB), NOSPLIT|NOFRAME, $0-0
+	MOVQ DI, AX    // <--                                  // mov	rax, rdi
+	SHRQ $0x3f, AX // <--                                  // shr	rax, 63
+	ADDQ DI, AX    // <--                                  // add	rax, rdi
+	SARQ $0x1, AX  // <--                                  // sar	rax
+	ADDQ $-0x7, AX // <--                                  // add	rax, -7
+	RET            // <--                                  // ret

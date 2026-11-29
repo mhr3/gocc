@@ -45,6 +45,7 @@ func TestCallsKeepFramePointer(t *testing.T) {
 		{"big frame", func() { generated.Test_calls_big_frame(p) }},
 		{"consts", func() { generated.Test_calls_consts(2.5, 7) }},
 		{"local pointer", func() { generated.Test_calls_local_pointer(7) }},
+		{"depths", func() { generated.Test_calls_depths(p, 3) }},
 		{"big frame, bytes", func() { generated.Test_calls_big_frame_bytes(text) }},
 		{"big frame, string", func() { generated.Test_calls_big_frame_string(string(text)) }},
 	} {

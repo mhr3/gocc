@@ -29,6 +29,7 @@ import (
 type asmFunc struct {
 	name     string
 	internal bool // a helper using the C calling convention: TEXT name<>(SB)
+	noframe  bool // declared NOFRAME
 	line     int  // of the TEXT directive
 	frame    int  // the frame the directive declares
 	// realign is the alignment the function gives SP on entry, 0 if it
@@ -55,7 +56,7 @@ type asmFile struct {
 }
 
 var (
-	asmTextDirective = regexp.MustCompile(`^TEXT\s+(?:·(\w+)|(\w+)<>)\(SB\),\s*[^,]+,\s*\$(\d+)`)
+	asmTextDirective = regexp.MustCompile(`^TEXT\s+(?:·(\w+)|(\w+)<>)\(SB\),\s*([^,]+),\s*\$(\d+)`)
 	asmGloblSize     = regexp.MustCompile(`^GLOBL\s+(\w+)<>\(SB\),.*\$(\d+)$`)
 	asmRealign       = regexp.MustCompile(`^ANDQ\s+\$-(\d+), SP$`)
 	asmObjdumpLine   = regexp.MustCompile(`^\s+\S+\.s:(\d+)\s+0x[0-9a-f]+\s+([0-9a-f]+)\s`)
@@ -89,8 +90,8 @@ func loadAssembly(t *testing.T, path string) *asmFile {
 
 	for i, text := range file.source {
 		if match := asmTextDirective.FindStringSubmatch(text); match != nil {
-			fn := &asmFunc{name: match[1] + match[2], internal: match[2] != "", line: i + 1}
-			fn.frame, _ = strconv.Atoi(match[3])
+			fn := &asmFunc{name: match[1] + match[2], internal: match[2] != "", noframe: strings.Contains(match[3], "NOFRAME"), line: i + 1}
+			fn.frame, _ = strconv.Atoi(match[4])
 			file.funcs = append(file.funcs, fn)
 		} else if match := asmGloblSize.FindStringSubmatch(text); match != nil {
 			file.consts[match[1]], _ = strconv.Atoi(match[2])
@@ -159,10 +160,35 @@ func (inst *asmInst) body(fn *asmFunc) bool {
 }
 
 // asmReach is a way a function is entered: from which Go-visible function,
-// and below how many return addresses.
+// and how many bytes below that function's stack pointer its own is.
 type asmReach struct {
 	root  *asmFunc
-	depth int
+	below int
+}
+
+// arm64Call reports whether the instruction is BL rather than B.
+func (inst *asmInst) arm64Call() bool {
+	return inst.code[3]>>2 == 0x25
+}
+
+// ownFrame is how far a helper lowers the stack pointer between its entry
+// and its body. Only an arm64 helper with a frame does: the Go assembler
+// allocates the frame it declares, 8 bytes for the return address below it
+// and 8 for the frame pointer of the caller above. Without locals it gets a
+// frame for the return address if it makes a call.
+func (fn *asmFunc) ownFrame(arch string) int {
+	if arch != "arm64" || !fn.internal || fn.noframe {
+		return 0
+	}
+	if fn.frame > 0 {
+		return fn.frame + 16
+	}
+	for i := range fn.insts {
+		if fn.insts[i].call && fn.insts[i].arm64Call() {
+			return 16
+		}
+	}
+	return 0
 }
 
 // reaches returns, for every function, the ways it is entered. A Go-visible
@@ -181,29 +207,36 @@ func (file *asmFile) reaches() map[*asmFunc][]asmReach {
 		}
 		type visited struct {
 			fn    *asmFunc
-			depth int
+			entry int
 		}
 		seen := map[visited]bool{}
-		var visit func(fn *asmFunc, depth int)
-		visit = func(fn *asmFunc, depth int) {
-			if seen[visited{fn, depth}] {
+		// entry is how far below the root's stack pointer the function's is
+		// when it is entered
+		var visit func(fn *asmFunc, entry int)
+		visit = func(fn *asmFunc, entry int) {
+			if seen[visited{fn, entry}] {
 				return
 			}
-			seen[visited{fn, depth}] = true
-			reach := asmReach{root, depth}
-			reaches[fn] = append(reaches[fn], reach)
+			seen[visited{fn, entry}] = true
+			body := entry + fn.ownFrame(file.arch)
+			reaches[fn] = append(reaches[fn], asmReach{root, body})
 
 			for _, inst := range fn.insts {
 				callee := byName[inst.symbol]
 				if !inst.call || callee == nil || !callee.internal {
 					continue
 				}
-				// CALL pushes a return address on amd64, a jump and BL do not
-				pushed := 0
-				if file.arch == "amd64" && inst.code[0] == 0xe8 {
-					pushed = 1
+				switch {
+				case file.arch == "amd64" && inst.code[0] == 0xe8:
+					// CALL pushes a return address
+					visit(callee, body+8)
+				case file.arch == "arm64" && inst.arm64Call():
+					// BL leaves the stack pointer where the body has it
+					visit(callee, body)
+				default:
+					// a tail call: the function has left its frame
+					visit(callee, entry)
 				}
-				visit(callee, depth+pushed)
 			}
 		}
 		visit(root, 0)
@@ -335,7 +368,7 @@ func checkAmd64(file *asmFile) (problems []string, coverage asmCoverage) {
 				for _, reach := range reaches[fn] {
 					// the operand, from the stack pointer the Go-visible
 					// function ends up with
-					at := int(mem.Disp) - 8*reach.depth
+					at := int(mem.Disp) - reach.below
 					if need > 0 {
 						if reach.root.realign < need {
 							report("needs its stack operand aligned to %d bytes, but %s aligns the stack to %d", need, reach.root.name, max(reach.root.realign, 8))
@@ -456,9 +489,12 @@ func checkArm64(file *asmFile) (problems []string) {
 			for _, reach := range reaches[fn] {
 				// The Go assembler keeps the return address at 0(RSP), and the
 				// top 8 bytes of what it allocates hold the frame pointer that
-				// the calling Go function saved. Neither belongs to the C code.
-				if offset < 8 || offset+size > reach.root.frame+8 {
-					report("touches %d bytes at %d(RSP); the frame of %s spans 8 to %d", size, offset, reach.root.name, reach.root.frame+8)
+				// the calling Go function saved. Neither belongs to the C code,
+				// nor does anything below the stack pointer of the Go-visible
+				// function, which is where the frames of the helpers are.
+				lo, hi := 8+reach.below, reach.root.frame+8+reach.below
+				if offset < lo || offset+size > hi {
+					report("touches %d bytes at %d(RSP); the frame of %s spans %d to %d", size, offset, reach.root.name, lo, hi)
 				}
 			}
 		}
@@ -608,6 +644,22 @@ func TestStackChecksRejectBrokenAssembly(t *testing.T) {
 			name:     "arm64 operand outside the frame",
 			source:   arm64Header + "TEXT ·root(SB), 0, $32-0\n\tMOVD R0, (RSP)\n\tMOVD R0, 40(RSP)\n\tFMOVQ F0, 32(RSP)\n\tBL helper<>(SB)\n\tRET\nTEXT helper<>(SB), NOSPLIT|NOFRAME, $0-0\n\tMOVD R1, 40(RSP)\n\tRET\n",
 			problems: []string{"touches 8 bytes at 0(RSP)", "touches 8 bytes at 40(RSP)", "touches 16 bytes at 32(RSP)", "helper: touches 8 bytes at 40(RSP)"},
+		},
+		{
+			// the helper has a frame of 32 bytes, which it leaves for its tail call
+			name: "arm64 helper with a frame",
+			source: arm64Header + "TEXT ·root(SB), 0, $48-0\n\tBL helper<>(SB)\n\tRET\n" +
+				"TEXT helper<>(SB), NOSPLIT, $16-0\n\tMOVD R0, 40(RSP)\n\tMOVD R0, 80(RSP)\n\tBL leaf<>(SB)\n\tRET last<>(SB)\n" +
+				"TEXT leaf<>(SB), NOSPLIT|NOFRAME, $0-0\n\tMOVD R0, 80(RSP)\n\tRET\n" +
+				"TEXT last<>(SB), NOSPLIT|NOFRAME, $0-0\n\tMOVD R0, 8(RSP)\n\tRET\n",
+		},
+		{
+			name: "arm64 operand outside the frame below a helper with a frame",
+			source: arm64Header + "TEXT ·root(SB), 0, $48-0\n\tBL helper<>(SB)\n\tRET\n" +
+				"TEXT helper<>(SB), NOSPLIT, $16-0\n\tMOVD R0, 32(RSP)\n\tMOVD R0, 88(RSP)\n\tBL leaf<>(SB)\n\tRET last<>(SB)\n" +
+				"TEXT leaf<>(SB), NOSPLIT|NOFRAME, $0-0\n\tMOVD R1, 24(RSP)\n\tRET\n" +
+				"TEXT last<>(SB), NOSPLIT|NOFRAME, $0-0\n\tMOVD R2, 56(RSP)\n\tRET\n",
+			problems: []string{"helper: touches 8 bytes at 32(RSP)", "helper: touches 8 bytes at 88(RSP)", "leaf: touches 8 bytes at 24(RSP)", "last: touches 8 bytes at 56(RSP)"},
 		},
 		{
 			name:     "arm64 stack pointer moved",
