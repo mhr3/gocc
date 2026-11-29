@@ -631,10 +631,6 @@ func stackOpCalleeSaved(archInfo ArchStackInfo, op *StackOp) bool {
 	return op.Reg2 == "" || archInfo.IsCalleeSaved(op.Reg2)
 }
 
-func stackSlotKey(op *StackOp) string {
-	return fmt.Sprintf("%s/%s/%d/%d", op.Reg, op.Reg2, op.Offset, op.Size)
-}
-
 // getArchStackInfo returns the appropriate ArchStackInfo for the given architecture
 func getArchStackInfo(arch *config.Arch) ArchStackInfo {
 	if arch == nil {
@@ -691,68 +687,380 @@ func stackOpTouches(op *StackOp, reg string) bool {
 	return op.Reg == reg || op.Reg2 == reg
 }
 
-// arm64EntryPrefix returns how many of the first lines are reached only
-// through lines above them: all of those before the first label that some
-// line at or below it branches to. An indirect branch may go to any label.
-//
-// Nothing leads back up into that prefix, so what one of its lines finds in
-// a register that no line above it names is what the caller left there. A
-// return or a jump does not end it: what follows is reached by a branch
-// forward from above, or not at all.
-func arm64EntryPrefix(lines []Line) int {
-	labelAt := make(map[string]int)
-	firstLabel := len(lines)
-	for i, line := range lines {
-		for _, label := range line.Labels {
-			labelAt[strings.TrimLeft(label, ".")] = i
-		}
-		if len(line.Labels) > 0 && i < firstLabel {
-			firstLabel = i
-		}
-	}
-	prefix := len(lines)
-	for i, line := range lines {
-		fields := strings.Fields(line.Assembly)
-		if len(fields) == 0 {
-			continue
-		}
-		if strings.HasPrefix(fields[0], "br") && firstLabel < prefix {
-			// br, and its authenticated forms
-			prefix = firstLabel
-		}
-		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok && at <= i && at < prefix {
-			prefix = at
-		}
-	}
-	return prefix
-}
-
 // arm64RegisterList matches a list of vector registers written as a range,
 // { z7.s - z10.s }, which names only the first and the last of them.
 var arm64RegisterList = regexp.MustCompile(`\{[^}]*\s-\s[^}]*\}`)
 
-// arm64RegisterMentioned reports whether the compiler's text of any line
-// names the register, under any of its names: w19 for x19, fp and lr for x29
-// and x30, and for d8 its views from a byte to the whole vector, v8 and z8
-// included. A range of vector registers counts as naming every one.
-func arm64RegisterMentioned(lines []Line, reg string) bool {
+// arm64RegisterRef returns a regex matching any spelling of reg in compiler
+// assembly text: w19 for x19, fp and lr for x29 and x30, and for d8 its views
+// from a byte to the whole vector, v8 and z8 included.
+func arm64RegisterRef(reg string) (ref *regexp.Regexp, vector bool) {
 	reg = strings.ToLower(reg)
-	vector := reg[0] != 'x' && reg[0] != 'w'
-	var ref *regexp.Regexp
+	vector = reg[0] != 'x' && reg[0] != 'w'
 	switch number := strings.TrimLeft(reg, "xwbhsdqvz"); {
 	case vector:
-		ref = regexp.MustCompile(`\b[bhsdqvz]` + number + `\b`)
+		return regexp.MustCompile(`\b[bhsdqvz]` + number + `\b`), true
 	case number == "29":
-		ref = regexp.MustCompile(`\b(?:[xw]29|fp)\b`)
+		return regexp.MustCompile(`\b(?:[xw]29|fp)\b`), false
 	case number == "30":
-		ref = regexp.MustCompile(`\b(?:[xw]30|lr)\b`)
+		return regexp.MustCompile(`\b(?:[xw]30|lr)\b`), false
 	default:
-		ref = regexp.MustCompile(`\b[xw]` + number + `\b`)
+		return regexp.MustCompile(`\b[xw]` + number + `\b`), false
 	}
-	for _, line := range lines {
-		assembly := strings.ToLower(line.Assembly)
-		if ref.MatchString(assembly) || (vector && arm64RegisterList.MatchString(assembly)) {
+}
+
+// arm64RegisterMatcher returns a predicate matching compiler assembly text
+// that mentions reg (or reg2, if non-empty) under any of its names or via a
+// vector register range.
+func arm64RegisterMatcher(reg, reg2 string) func(string) bool {
+	ref1, vec1 := arm64RegisterRef(reg)
+	var ref2 *regexp.Regexp
+	var vec2 bool
+	if reg2 != "" {
+		ref2, vec2 = arm64RegisterRef(reg2)
+	}
+	return func(assembly string) bool {
+		lower := strings.ToLower(assembly)
+		if ref1.MatchString(lower) || (vec1 && arm64RegisterList.MatchString(lower)) {
 			return true
+		}
+		return ref2 != nil && (ref2.MatchString(lower) || (vec2 && arm64RegisterList.MatchString(lower)))
+	}
+}
+
+// arm64LabelMap indexes local labels in lines (without leading dots).
+func arm64LabelMap(lines []Line) map[string]int {
+	labelAt := make(map[string]int)
+	for i, line := range lines {
+		for _, label := range line.Labels {
+			labelAt[strings.TrimLeft(label, ".")] = i
+		}
+	}
+	return labelAt
+}
+
+type arm64FlowKind int
+
+const (
+	arm64FlowFallthrough arm64FlowKind = iota
+	arm64FlowJump                      // unconditional branch to a local label
+	arm64FlowCondBranch                // conditional branch to a local label (also falls through)
+	arm64FlowEnd                       // ret or tail call (function ends here)
+	arm64FlowCall                      // direct call (falls through, clobbers/consumes ABI regs)
+	arm64FlowIndirect                  // indirect branch or trap (cannot follow statically)
+)
+
+// arm64ClassifyFlow classifies the control-flow effect of one arm64 line.
+// When kind is arm64FlowJump or arm64FlowCondBranch, target is the local label
+// index (or -1 if the label is not defined in lines).
+func arm64ClassifyFlow(line Line, labelAt map[string]int) (kind arm64FlowKind, target int) {
+	if _, ok := BranchTarget(line); ok {
+		if strings.HasPrefix(line.Disassembled, "JMP ") {
+			return arm64FlowEnd, -1
+		}
+		return arm64FlowCall, -1
+	}
+	fields := strings.Fields(line.Assembly)
+	if len(fields) == 0 {
+		return arm64FlowFallthrough, -1
+	}
+	op := strings.ToLower(fields[0])
+	switch {
+	case op == "ret" || strings.HasPrefix(op, "retaa") || strings.HasPrefix(op, "retab"):
+		return arm64FlowEnd, -1
+	case op == "bl" || strings.HasPrefix(op, "blr"):
+		return arm64FlowCall, -1
+	case op == "br" || strings.HasPrefix(op, "braa") || strings.HasPrefix(op, "brab") ||
+		strings.HasPrefix(op, "brk"):
+		return arm64FlowIndirect, -1
+	case op == "b" || op == "b.al" || op == "b.nv":
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
+			return arm64FlowJump, at
+		}
+		// Unconditional branch to a symbol outside this function (tail call).
+		return arm64FlowEnd, -1
+	case strings.HasPrefix(op, "b.") || op == "cbz" || op == "cbnz" || op == "tbz" || op == "tbnz":
+		if at, ok := labelAt[strings.TrimLeft(fields[len(fields)-1], ".")]; ok {
+			return arm64FlowCondBranch, at
+		}
+		return arm64FlowCondBranch, -1
+	}
+	return arm64FlowFallthrough, -1
+}
+
+// arm64ComputeStackDepths walks the control-flow graph of an arm64 function
+// starting from line 0 at depth 0, returning the SP displacement below entry
+// at the start of each line, the maximum displacement reached, the size
+// absorbed by each StackOpAlign, and whether each line is reachable from entry.
+// Paths that meet at different depths are an error.
+func arm64ComputeStackDepths(archInfo ArchStackInfo, lines []Line, opAt []*StackOp, labelAt map[string]int) (depths []int, maxDepth int, alignAllocs map[int]int, err error) {
+	n := len(lines)
+	depths = make([]int, n)
+	visited := make([]bool, n)
+	alignAllocs = make(map[int]int)
+	if n == 0 {
+		return depths, 0, alignAllocs, nil
+	}
+
+	// Track SP-copy registers along the walk for StackOpFrameTeardown and
+	// StackOpAlign. Each register maps to the SP displacement it holds
+	// (entry_sp - reg_value), i.e. depth_at_setup - op.Offset.
+	type walkState struct {
+		idx   int
+		depth int
+		regs  map[string]int
+	}
+	cloneRegs := func(m map[string]int) map[string]int {
+		if len(m) == 0 {
+			return nil
+		}
+		out := make(map[string]int, len(m))
+		for k, v := range m {
+			out[k] = v
+		}
+		return out
+	}
+	invalidateWrittenRegs := func(regs map[string]int, lineIdx int) map[string]int {
+		if len(regs) == 0 || len(lines[lineIdx].Binary) == 0 {
+			return regs
+		}
+		for reg := range regs {
+			if archInfo.WritesRegister(lines, lineIdx, lineIdx+1, reg) {
+				delete(regs, reg)
+			}
+		}
+		return regs
+	}
+
+	queue := []walkState{{idx: 0, depth: 0}}
+	visited[0] = true
+
+	enqueue := func(target, depth int, regs map[string]int) error {
+		if target < 0 || target >= n {
+			return nil
+		}
+		if visited[target] {
+			if depths[target] != depth {
+				return fmt.Errorf("inconsistent stack depth at line %d (%q): paths meet at %d and %d bytes", target, lines[target].Assembly, depths[target], depth)
+			}
+			return nil
+		}
+		visited[target] = true
+		depths[target] = depth
+		queue = append(queue, walkState{idx: target, depth: depth, regs: regs})
+		return nil
+	}
+
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		i := cur.idx
+		depth := cur.depth
+		regs := cur.regs
+		if depth > maxDepth {
+			maxDepth = depth
+		}
+
+		nextDepth := depth
+		if op := opAt[i]; op != nil {
+			switch op.Kind {
+			case StackOpPush:
+				if op.Immediate > 0 {
+					nextDepth += int(op.Immediate)
+				}
+			case StackOpPop:
+				if op.Offset > 0 {
+					nextDepth -= op.Offset
+				}
+			case StackOpAlloc:
+				nextDepth += int(op.Immediate)
+			case StackOpDealloc:
+				nextDepth -= int(op.Immediate)
+			case StackOpFrameSetup:
+				if regs == nil {
+					regs = make(map[string]int)
+				}
+				regs[op.Reg] = depth - op.Offset
+			case StackOpFrameTeardown:
+				savedDepth, ok := regs[op.Reg]
+				if !ok {
+					return nil, 0, nil, fmt.Errorf(
+						"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
+						lines[i].Assembly, op.Reg,
+					)
+				}
+				nextDepth = savedDepth
+			case StackOpAlign:
+				if op.Reg != "" && op.Reg != "sp" {
+					targetDepth, ok := regs[op.Reg]
+					if !ok || targetDepth <= depth {
+						return nil, 0, nil, fmt.Errorf(
+							"unsupported stack realignment %q: %s does not hold a fixed stack pointer offset",
+							lines[i].Assembly, op.Reg,
+						)
+					}
+					delta := targetDepth - depth
+					if prev, seen := alignAllocs[i]; seen && prev != delta {
+						return nil, 0, nil, fmt.Errorf("inconsistent stack realignment size at line %d (%q): %d and %d bytes", i, lines[i].Assembly, prev, delta)
+					}
+					alignAllocs[i] = delta
+					nextDepth = targetDepth
+				}
+			default:
+				regs = invalidateWrittenRegs(regs, i)
+			}
+		} else {
+			regs = invalidateWrittenRegs(regs, i)
+		}
+		if nextDepth < 0 {
+			return nil, 0, nil, fmt.Errorf("negative stack depth (%d) after line %d (%q)", nextDepth, i, lines[i].Assembly)
+		}
+		if nextDepth > maxDepth {
+			maxDepth = nextDepth
+		}
+
+		flow, target := arm64ClassifyFlow(lines[i], labelAt)
+		switch flow {
+		case arm64FlowEnd:
+		case arm64FlowJump:
+			if err := enqueue(target, nextDepth, regs); err != nil {
+				return nil, 0, nil, err
+			}
+		case arm64FlowCondBranch:
+			if target >= 0 {
+				if err := enqueue(target, nextDepth, cloneRegs(regs)); err != nil {
+					return nil, 0, nil, err
+				}
+			}
+			if err := enqueue(i+1, nextDepth, regs); err != nil {
+				return nil, 0, nil, err
+			}
+		case arm64FlowCall:
+			// Calls clobber caller-saved registers (x0-x18). Keep callee-saved
+			// frame pointers (x19-x29) that survived the call.
+			for reg := range regs {
+				if !archInfo.IsCalleeSaved(reg) {
+					delete(regs, reg)
+				}
+			}
+			if err := enqueue(i+1, nextDepth, regs); err != nil {
+				return nil, 0, nil, err
+			}
+		case arm64FlowIndirect:
+			// Cannot follow an indirect branch statically.
+		default:
+			if err := enqueue(i+1, nextDepth, regs); err != nil {
+				return nil, 0, nil, err
+			}
+		}
+	}
+	return depths, maxDepth, alignAllocs, nil
+}
+
+// arm64BuildPreds builds the reverse control-flow graph for lines.
+// It returns hasIndirect=true if any line is an indirect branch whose targets
+// cannot be determined statically.
+func arm64BuildPreds(lines []Line, labelAt map[string]int) (preds [][]int, hasIndirect bool) {
+	n := len(lines)
+	preds = make([][]int, n)
+	for i := 0; i < n; i++ {
+		flow, target := arm64ClassifyFlow(lines[i], labelAt)
+		switch flow {
+		case arm64FlowEnd:
+		case arm64FlowJump:
+			if target >= 0 && target < n {
+				preds[target] = append(preds[target], i)
+			}
+		case arm64FlowCondBranch:
+			if target >= 0 && target < n {
+				preds[target] = append(preds[target], i)
+			}
+			if i+1 < n {
+				preds[i+1] = append(preds[i+1], i)
+			}
+		case arm64FlowIndirect:
+			hasIndirect = true
+		default:
+			if i+1 < n {
+				preds[i+1] = append(preds[i+1], i)
+			}
+		}
+	}
+	return preds, hasIndirect
+}
+
+// arm64IsSave reports whether storing reg (and reg2, if non-empty) at lineIdx
+// saves what the caller left in those register(s): no path from entry (line 0)
+// to lineIdx can mention the register(s) (or clobber x30 via a call) or loop
+// back through lineIdx. If the function contains an indirect branch, any store
+// at or after the first label is conservatively treated as not a save.
+func arm64IsSave(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int, preds [][]int, hasIndirect bool) bool {
+	if hasIndirect {
+		for i := 0; i <= lineIdx; i++ {
+			if len(lines[i].Labels) > 0 {
+				return false
+			}
+		}
+	}
+	mentions := arm64RegisterMatcher(reg, reg2)
+	touchesLR := strings.ToLower(reg) == "x30" || strings.ToLower(reg2) == "x30"
+
+	seen := make([]bool, len(lines))
+	queue := append([]int(nil), preds[lineIdx]...)
+	for len(queue) > 0 {
+		i := queue[0]
+		queue = queue[1:]
+		if seen[i] {
+			continue
+		}
+		seen[i] = true
+		if i == lineIdx {
+			// A cycle back through lineIdx means a later iteration can reach
+			// this store after modifying the register (or after itself).
+			return false
+		}
+		if mentions(lines[i].Assembly) {
+			return false
+		}
+		if touchesLR {
+			if flow, _ := arm64ClassifyFlow(lines[i], labelAt); flow == arm64FlowCall {
+				return false
+			}
+		}
+		queue = append(queue, preds[i]...)
+	}
+	return true
+}
+
+// arm64IsRestore reports whether loading into reg (and reg2, if non-empty) at
+// lineIdx is an epilogue restore: on the straight-line path from lineIdx+1
+// (following unconditional local jumps) until the function ends (ret or tail
+// call), nothing mentions reg or reg2. Anything that cannot be followed
+// (conditional branch, call, indirect branch, cycle, or falling off the end)
+// returns false so the load is conservatively kept.
+func arm64IsRestore(lines []Line, lineIdx int, reg, reg2 string, labelAt map[string]int) bool {
+	mentions := arm64RegisterMatcher(reg, reg2)
+	seen := make(map[int]bool)
+	i := lineIdx + 1
+	for i >= 0 && i < len(lines) {
+		if seen[i] {
+			return false
+		}
+		seen[i] = true
+		if mentions(lines[i].Assembly) {
+			return false
+		}
+		flow, target := arm64ClassifyFlow(lines[i], labelAt)
+		switch flow {
+		case arm64FlowEnd:
+			return true
+		case arm64FlowJump:
+			i = target
+		case arm64FlowFallthrough:
+			i++
+		default:
+			// Conditional branch, call, or indirect branch: cannot prove dead.
+			return false
 		}
 	}
 	return false
@@ -785,183 +1093,244 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 		ops = append(ops, op)
 	}
 
-	// Saves that must stay even though the register is callee-saved in C.
-	linkRegisterScratch := archInfo.Name() == "arm64" && arm64LinkRegisterScratch(lines, ops)
-	layout.LinkRegisterChanged = linkRegisterScratch
-	retain := func(op *StackOp) bool {
-		return linkRegisterScratch && stackOpTouches(op, "x30")
-	}
-	removableSave := func(op *StackOp) bool {
-		if !stackOpCalleeSaved(archInfo, op) {
-			return false
-		}
-		return !layout.PreserveCalleeSaved && !retain(op)
-	}
+	var (
+		frameSetupDepths = make(map[int]int)
+		frameSetupOps    = make(map[int]*StackOp)
+		alignAllocs      map[int]int
+		saveRestoreLines = make(map[int]*StackOp)
+	)
 
-	// A fixed-offset ARM64 store is only a removable C-ABI register save when
-	// the function also restores the same register(s) from the same slot.  A
-	// store by itself may be ordinary program data (including stack zeroing).
-	//
-	// So may one with a reload: the compiler spills a value it keeps in a
-	// callee-saved register like any other, and loads it back into the same
-	// register. A save is the store of what the caller left in the register,
-	// which it is if nothing has touched the register by then.
-	spillKeys := make(map[string]bool)
-	reloadKeys := make(map[string]bool)
-	dataKeys := make(map[string]bool)
-	entry := 0
 	if archInfo.Name() == "arm64" {
-		entry = arm64EntryPrefix(lines)
-	}
-	for _, op := range ops {
-		switch op.Kind {
-		case StackOpSpill:
-			if stackOpCalleeSaved(archInfo, op) {
-				key := stackSlotKey(op)
-				spillKeys[key] = true
-				before := lines[:op.LineIndex]
-				if op.LineIndex >= entry || arm64RegisterMentioned(before, op.Reg) ||
-					(op.Reg2 != "" && arm64RegisterMentioned(before, op.Reg2)) {
-					dataKeys[key] = true
-				}
-			}
-		case StackOpReload:
-			if stackOpCalleeSaved(archInfo, op) {
-				reloadKeys[stackSlotKey(op)] = true
-			}
+		opAt := make([]*StackOp, len(lines))
+		for _, op := range ops {
+			opAt[op.LineIndex] = op
 		}
-	}
-	saveSlot := func(op *StackOp) bool {
-		key := stackSlotKey(op)
-		return spillKeys[key] && reloadKeys[key] && !dataKeys[key]
-	}
+		labelAt := arm64LabelMap(lines)
+		depths, maxDepth, armAligns, err := arm64ComputeStackDepths(archInfo, lines, opAt, labelAt)
+		if err != nil {
+			return nil, err
+		}
+		alignAllocs = armAligns
+		layout.LocalsSize = maxDepth
 
-	// Analyze the operations. Track where the compiler copies SP into a
-	// register so the copy can be recreated relative to the fixed Go frame if
-	// the body actually uses it.
-	frameSetupDepths := make(map[int]int)
-	frameSetupOps := make(map[int]*StackOp)
-	lastFrameSetup := make(map[string]*StackOp)
-	alignAllocs := make(map[int]int)
-	for _, op := range ops {
-		switch op.Kind {
-		case StackOpFrameSetup:
-			layout.FramePointerUsed = true
-			frameSetupDepths[op.LineIndex] = layout.LocalsSize
-			frameSetupOps[op.LineIndex] = op
-			lastFrameSetup[op.Reg] = op
-			layout.NopIndices[op.LineIndex] = true
-
-		case StackOpFrameTeardown:
-			setup, ok := lastFrameSetup[op.Reg]
-			if !ok || archInfo.WritesRegister(lines, setup.LineIndex+1, op.LineIndex, op.Reg) {
-				return nil, fmt.Errorf(
-					"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
-					lines[op.LineIndex].Assembly, op.Reg,
-				)
+		// Saves that must stay even though the register is callee-saved in C.
+		linkRegisterScratch := arm64LinkRegisterScratch(lines, ops)
+		layout.LinkRegisterChanged = linkRegisterScratch
+		removableSave := func(op *StackOp) bool {
+			if !stackOpCalleeSaved(archInfo, op) {
+				return false
 			}
-			layout.NopIndices[op.LineIndex] = true
+			return !layout.PreserveCalleeSaved && !(linkRegisterScratch && stackOpTouches(op, "x30"))
+		}
 
-		case StackOpPush:
-			isCalleeSaved := stackOpCalleeSaved(archInfo, op)
-			isRemovable := removableSave(op)
+		preds, hasIndirect := arm64BuildPreds(lines, labelAt)
+		isSave := func(op *StackOp) bool {
+			return stackOpCalleeSaved(archInfo, op) &&
+				arm64IsSave(lines, op.LineIndex, op.Reg, op.Reg2, labelAt, preds, hasIndirect)
+		}
+		isRestore := func(op *StackOp) bool {
+			return stackOpCalleeSaved(archInfo, op) &&
+				arm64IsRestore(lines, op.LineIndex, op.Reg, op.Reg2, labelAt)
+		}
 
-			layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-				Reg:           op.Reg,
-				IsCalleeSaved: isCalleeSaved,
-			})
-			if op.Reg2 != "" {
-				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
-					Reg:           op.Reg2,
-					IsCalleeSaved: isCalleeSaved,
-				})
-			}
-
-			// If this is a callee-saved register push, NOP it
-			if isRemovable {
+		for _, op := range ops {
+			switch op.Kind {
+			case StackOpFrameSetup:
+				layout.FramePointerUsed = true
+				frameSetupDepths[op.LineIndex] = depths[op.LineIndex]
+				frameSetupOps[op.LineIndex] = op
 				layout.NopIndices[op.LineIndex] = true
-			} else if isCalleeSaved {
-				layout.RetainedSaves[op.LineIndex] = true
-			}
 
-			// If this is a pre-indexed push (stp x29, x30, [sp, #-N]!)
-			// the immediate tells us about stack allocation
-			if op.Immediate > 0 {
-				layout.LocalsSize += int(op.Immediate)
-			} else if archInfo.Name() == "amd64" && !isRemovable {
-				layout.LocalsSize += op.Size
-			}
-
-		case StackOpPop:
-			// If this is a callee-saved register pop, NOP it
-			if removableSave(op) {
+			case StackOpFrameTeardown:
 				layout.NopIndices[op.LineIndex] = true
-			} else if stackOpCalleeSaved(archInfo, op) {
-				layout.RetainedSaves[op.LineIndex] = true
-			}
 
-		case StackOpSpill:
-			if saveSlot(op) && removableSave(op) {
+			case StackOpPush:
+				save := isSave(op)
 				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
 					Reg:           op.Reg,
-					IsCalleeSaved: true,
+					IsCalleeSaved: save,
 				})
 				if op.Reg2 != "" {
 					layout.SavedRegs = append(layout.SavedRegs, SavedReg{
 						Reg:           op.Reg2,
-						IsCalleeSaved: true,
+						IsCalleeSaved: save,
 					})
+				}
+				if save {
+					saveRestoreLines[op.LineIndex] = op
+					if removableSave(op) {
+						layout.NopIndices[op.LineIndex] = true
+					} else {
+						layout.RetainedSaves[op.LineIndex] = true
+					}
+				}
+
+			case StackOpPop:
+				if isRestore(op) {
+					saveRestoreLines[op.LineIndex] = op
+					if removableSave(op) {
+						layout.NopIndices[op.LineIndex] = true
+					} else {
+						layout.RetainedSaves[op.LineIndex] = true
+					}
+				}
+
+			case StackOpSpill:
+				if isSave(op) {
+					saveRestoreLines[op.LineIndex] = op
+					if removableSave(op) {
+						layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+							Reg:           op.Reg,
+							IsCalleeSaved: true,
+						})
+						if op.Reg2 != "" {
+							layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+								Reg:           op.Reg2,
+								IsCalleeSaved: true,
+							})
+						}
+						layout.NopIndices[op.LineIndex] = true
+					} else {
+						layout.RetainedSaves[op.LineIndex] = true
+					}
+				}
+
+			case StackOpReload:
+				if isRestore(op) {
+					saveRestoreLines[op.LineIndex] = op
+					if removableSave(op) {
+						layout.NopIndices[op.LineIndex] = true
+					} else {
+						layout.RetainedSaves[op.LineIndex] = true
+					}
+				}
+
+			case StackOpAlloc:
+				layout.AllocIndices[op.LineIndex] = true
+				layout.NopIndices[op.LineIndex] = true
+
+			case StackOpDealloc:
+				layout.NopIndices[op.LineIndex] = true
+
+			case StackOpAlign:
+				if op.Immediate != 0 && op.Immediate != -8 {
+					layout.Alignment = op.Immediate
+				}
+				if alignAllocs[op.LineIndex] > 0 {
+					layout.AllocIndices[op.LineIndex] = true
 				}
 				layout.NopIndices[op.LineIndex] = true
 			}
+		}
 
-		case StackOpReload:
-			if saveSlot(op) && removableSave(op) {
+		// Resolve every stack reference by arithmetic from the SP depth at its
+		// line. Pre-indexed pushes lower SP before storing at [sp];
+		// post-indexed pops load from [sp] before raising SP; fixed-offset
+		// spills and reloads access [sp + Offset] at the line's current depth.
+		for _, op := range ops {
+			switch op.Kind {
+			case StackOpPush:
+				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - (depths[op.LineIndex] + int(op.Immediate))
+			case StackOpPop:
+				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex]
+			case StackOpSpill, StackOpReload:
+				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depths[op.LineIndex] + op.Offset
+			}
+		}
+	} else {
+		removableSave := func(op *StackOp) bool {
+			return stackOpCalleeSaved(archInfo, op) && !layout.PreserveCalleeSaved
+		}
+		lastFrameSetup := make(map[string]*StackOp)
+		for _, op := range ops {
+			switch op.Kind {
+			case StackOpFrameSetup:
+				layout.FramePointerUsed = true
+				frameSetupDepths[op.LineIndex] = layout.LocalsSize
+				frameSetupOps[op.LineIndex] = op
+				lastFrameSetup[op.Reg] = op
 				layout.NopIndices[op.LineIndex] = true
-			}
 
-		case StackOpAlloc:
-			layout.LocalsSize += int(op.Immediate)
-			layout.AllocIndices[op.LineIndex] = true
-			layout.NopIndices[op.LineIndex] = true
-
-		case StackOpDealloc:
-			// Stack deallocation is part of epilogue, NOP it
-			layout.NopIndices[op.LineIndex] = true
-
-		case StackOpAlign:
-			if op.Immediate != 0 && op.Immediate != -8 {
-				layout.Alignment = op.Immediate
-			}
-			if op.Reg != "" && op.Reg != "sp" {
-				// and sp, xN, #-A realigns an area reserved by sub xN, sp, #size.
-				// Go only guarantees 16-byte alignment, so keep the size and
-				// drop the realignment.
+			case StackOpFrameTeardown:
 				setup, ok := lastFrameSetup[op.Reg]
-				if !ok || setup.Offset >= 0 || archInfo.WritesRegister(lines, setup.LineIndex+1, op.LineIndex, op.Reg) {
+				if !ok || archInfo.WritesRegister(lines, setup.LineIndex+1, op.LineIndex, op.Reg) {
 					return nil, fmt.Errorf(
-						"unsupported stack realignment %q: %s does not hold a fixed stack pointer offset",
+						"unsupported stack pointer update %q: %s does not hold a fixed stack pointer offset (dynamic stack allocation such as VLA/alloca is not supported)",
 						lines[op.LineIndex].Assembly, op.Reg,
 					)
 				}
-				layout.LocalsSize += -setup.Offset
-				alignAllocs[op.LineIndex] = -setup.Offset
+				layout.NopIndices[op.LineIndex] = true
+
+			case StackOpPush:
+				isCalleeSaved := stackOpCalleeSaved(archInfo, op)
+				isRemovable := removableSave(op)
+				if isCalleeSaved {
+					saveRestoreLines[op.LineIndex] = op
+				}
+				layout.SavedRegs = append(layout.SavedRegs, SavedReg{
+					Reg:           op.Reg,
+					IsCalleeSaved: isCalleeSaved,
+				})
+				if isRemovable {
+					layout.NopIndices[op.LineIndex] = true
+				} else if isCalleeSaved {
+					layout.RetainedSaves[op.LineIndex] = true
+				}
+				if !isRemovable {
+					layout.LocalsSize += op.Size
+				}
+
+			case StackOpPop:
+				if stackOpCalleeSaved(archInfo, op) {
+					saveRestoreLines[op.LineIndex] = op
+				}
+				if removableSave(op) {
+					layout.NopIndices[op.LineIndex] = true
+				} else if stackOpCalleeSaved(archInfo, op) {
+					layout.RetainedSaves[op.LineIndex] = true
+				}
+
+			case StackOpAlloc:
+				layout.LocalsSize += int(op.Immediate)
 				layout.AllocIndices[op.LineIndex] = true
+				layout.NopIndices[op.LineIndex] = true
+
+			case StackOpDealloc:
+				layout.NopIndices[op.LineIndex] = true
+
+			case StackOpAlign:
+				if op.Immediate != 0 && op.Immediate != -8 {
+					layout.Alignment = op.Immediate
+				}
+				layout.NopIndices[op.LineIndex] = true
 			}
-			// NOP out alignment instructions since Go handles alignment differently
-			layout.NopIndices[op.LineIndex] = true
+		}
+
+		// Resolve AMD64 pushes/pops against the compacted frame.
+		depth := 0
+		pushOffsets := make(map[string]int)
+		for _, op := range ops {
+			switch op.Kind {
+			case StackOpPush:
+				if !layout.NopIndices[op.LineIndex] {
+					depth += op.Size
+				}
+				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
+				pushOffsets[op.Reg] = layout.ResolvedOffsets[op.LineIndex]
+			case StackOpAlloc:
+				depth += int(op.Immediate)
+			case StackOpPop:
+				if offset, ok := pushOffsets[op.Reg]; ok {
+					layout.ResolvedOffsets[op.LineIndex] = offset
+				} else {
+					layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
+				}
+			}
 		}
 	}
 
 	// Recreate SP copies that the body still reads. Saving and restoring the
 	// register itself does not count as a read of the copied address.
-	saveRestoreOf := make(map[int]*StackOp)
-	for _, op := range ops {
-		switch op.Kind {
-		case StackOpPush, StackOpPop, StackOpSpill, StackOpReload:
-			saveRestoreOf[op.LineIndex] = op
-		}
-	}
 	hasCalls := false
 	for _, line := range lines {
 		if _, ok := BranchTarget(line); ok {
@@ -982,7 +1351,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			if layout.NopIndices[i] {
 				continue
 			}
-			if save, ok := saveRestoreOf[i]; ok && stackOpTouches(save, op.Reg) && stackOpCalleeSaved(archInfo, save) {
+			if save, ok := saveRestoreLines[i]; ok && stackOpTouches(save, op.Reg) {
 				continue
 			}
 			if ref.MatchString(line.Assembly) {
@@ -996,9 +1365,8 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 		}
 	}
 
-	// Calculate Go frame size: locals + space for non-callee-saved spills
-	// But if all saved registers are callee-saved (NOPed) and there are no
-	// other stack-referencing operations, we don't need stack space
+	// Calculate Go frame size: if every saved register is callee-saved (NOPed)
+	// and nothing else still uses the stack, no frame is needed.
 	allCalleeSaved := true
 	for _, reg := range layout.SavedRegs {
 		if !reg.IsCalleeSaved {
@@ -1006,11 +1374,8 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			break
 		}
 	}
-
-	// Check if any operations still need the stack frame.
 	hasStackRefs := false
 	for _, op := range ops {
-		// Explicit stack allocation (sub rsp, N) means we have locals
 		if op.Kind == StackOpAlloc || alignAllocs[op.LineIndex] > 0 {
 			hasStackRefs = true
 			break
@@ -1028,9 +1393,7 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			}
 		}
 	}
-
 	if !layout.PreserveCalleeSaved && allCalleeSaved && len(layout.SavedRegs) > 0 && !hasStackRefs {
-		// All register saves are callee-saved and no stack references, so we don't need any stack space
 		layout.GoFrameSize = 0
 	} else {
 		// cmd/asm requires 8-byte (AMD64) or 16-byte (ARM64) frame sizes; the
@@ -1040,54 +1403,6 @@ func analyzeStackLayout(archInfo ArchStackInfo, lines []Line, preserveCalleeSave
 			align = 16
 		}
 		layout.GoFrameSize += (layout.LocalsSize + align - 1) &^ (align - 1)
-	}
-
-	// Resolve every compiler stack reference against the final fixed Go frame.
-	depth := 0
-	pushOffsets := make(map[string]int)
-	spillOffsets := make(map[string]int)
-	registerKey := func(op *StackOp) string { return op.Reg + "/" + op.Reg2 }
-	for _, op := range ops {
-		switch op.Kind {
-		case StackOpPush:
-			// ARM64 pre-indexed saves combine the save with stack allocation, and
-			// that allocation remains part of the fixed Go frame even when the
-			// callee-save itself is removed. On AMD64, an ordinary PUSH only
-			// contributes to the compacted frame when it is retained. Internal
-			// helpers preserve their C-ABI saves, so those pushes are not NOPed.
-			if op.Immediate > 0 {
-				depth += int(op.Immediate)
-			} else if archInfo.Name() == "amd64" && !layout.NopIndices[op.LineIndex] {
-				depth += op.Size
-			}
-			layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
-			pushOffsets[registerKey(op)] = layout.ResolvedOffsets[op.LineIndex]
-		case StackOpSpill:
-			layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth + op.Offset
-			if spillKeys[stackSlotKey(op)] && reloadKeys[stackSlotKey(op)] {
-				spillOffsets[stackSlotKey(op)] = layout.ResolvedOffsets[op.LineIndex]
-			}
-		case StackOpReload:
-			if offset, ok := spillOffsets[stackSlotKey(op)]; ok {
-				layout.ResolvedOffsets[op.LineIndex] = offset
-			} else {
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth + op.Offset
-			}
-		case StackOpAlloc:
-			depth += int(op.Immediate)
-		case StackOpAlign:
-			depth += alignAllocs[op.LineIndex]
-		case StackOpDealloc:
-			// Epilogues are often duplicated on multiple control-flow paths. Keep
-			// the body depth fixed; restore operations resolve through their
-			// matching prologue save slot below.
-		case StackOpPop:
-			if offset, ok := pushOffsets[registerKey(op)]; ok {
-				layout.ResolvedOffsets[op.LineIndex] = offset
-			} else {
-				layout.ResolvedOffsets[op.LineIndex] = layout.LocalsSize - depth
-			}
-		}
 	}
 
 	return layout, nil
@@ -1405,27 +1720,20 @@ func rewriteStackOpsWithLinkage(arch *config.Arch, archInfo ArchStackInfo, layou
 				}
 
 			case StackOpPush:
-				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
-					if archInfo.Name() == "arm64" && op.Reg2 != "" {
+				if archInfo.Name() == "arm64" {
+					if op.Reg2 != "" {
 						newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
 					} else {
 						newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
 					}
 					continue
 				}
+				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
+					newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
+					continue
+				}
 				// Non-callee-saved push: rewrite to MOV
 				if !stackOpCalleeSaved(archInfo, op) {
-					if archInfo.Name() == "arm64" && op.Immediate > 0 {
-						// A fixed Go frame has already performed the allocation. Remove
-						// writeback now; the final linkage/arena rebase will retain this
-						// fixed pair if its scaled immediate remains encodable.
-						if op.Reg2 != "" {
-							newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
-						} else {
-							newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
-						}
-						continue
-					}
 					movInstr := arch.MovInstr[8]
 					parts := strings.Fields(line.Disassembled)
 					var reg string
@@ -1444,25 +1752,20 @@ func rewriteStackOpsWithLinkage(arch *config.Arch, archInfo ArchStackInfo, layou
 				}
 
 			case StackOpPop:
-				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
-					if archInfo.Name() == "arm64" && op.Reg2 != "" {
+				if archInfo.Name() == "arm64" {
+					if op.Reg2 != "" {
 						newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
 					} else {
 						newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
 					}
 					continue
 				}
+				if (layout.PreserveCalleeSaved || layout.RetainedSaves[i]) && stackOpCalleeSaved(archInfo, op) {
+					newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
+					continue
+				}
 				// Non-callee-saved pop: rewrite to MOV
 				if !stackOpCalleeSaved(archInfo, op) {
-					if archInfo.Name() == "arm64" && op.Offset > 0 {
-						// Post-indexed load that also deallocates (ldr x0, [sp], #N).
-						if op.Reg2 != "" {
-							newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
-						} else {
-							newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
-						}
-						continue
-					}
 					movInstr := arch.MovInstr[8]
 					parts := strings.Fields(line.Disassembled)
 					var reg string
@@ -1481,15 +1784,22 @@ func rewriteStackOpsWithLinkage(arch *config.Arch, archInfo ArchStackInfo, layou
 				}
 
 			case StackOpSpill, StackOpReload:
-				if archInfo.Name() == "arm64" && op.Reg2 != "" {
-					// Keep the fixed pair provisionally. The final linkage/arena bias
-					// determines whether its scaled immediate fits or it must be split.
-					newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
-					continue
-				}
-				if layout.PreserveCalleeSaved && stackOpCalleeSaved(archInfo, op) {
-					newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
-					continue
+				if archInfo.Name() == "arm64" {
+					if op.Reg2 != "" {
+						// Keep the fixed pair provisionally. The final linkage/arena bias
+						// determines whether its scaled immediate fits or it must be split.
+						newLines = append(newLines, rewriteArm64FixedPair(op, line, layout))
+						continue
+					}
+					// Rewrite single-register stack ops when their resolved offset
+					// differs from the raw compiler offset (depth changed) or when
+					// preserving/retaining a callee-saved register op.
+					if layout.ResolvedOffsets[i] != op.Offset ||
+						layout.RetainedSaves[i] ||
+						(layout.PreserveCalleeSaved && stackOpCalleeSaved(archInfo, op)) {
+						newLines = append(newLines, rewriteSavedRegisters(archInfo, op, line, layout)...)
+						continue
+					}
 				}
 			}
 		}
