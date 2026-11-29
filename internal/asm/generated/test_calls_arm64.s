@@ -649,11 +649,11 @@ TEXT big_frame_bytes_helper<>(SB), NOSPLIT|NOFRAME, $0-0
 	JMP  LBB11_2         // <--                                  // b	.LBB11_2
 
 LBB11_1:
-	WORD $0x2a0803ea  // MOVW R8, R10                         // mov	w10, w8
-	MOVB R8, (R9)(R8) // <--                                  // strb	w8, [x9, x8]
-	ADD  $1, R8, R8   // <--                                  // add	x8, x8, #1
-	CMP  $(8<<12), R8 // <--                                  // cmp	x8, #8, lsl #12
-	BEQ  LBB11_4      // <--                                  // b.eq	.LBB11_4
+	MOVWU R8, R10      // <--                                  // mov	w10, w8
+	MOVB  R8, (R9)(R8) // <--                                  // strb	w8, [x9, x8]
+	ADD   $1, R8, R8   // <--                                  // add	x8, x8, #1
+	CMP   $(8<<12), R8 // <--                                  // cmp	x8, #8, lsl #12
+	BEQ   LBB11_4      // <--                                  // b.eq	.LBB11_4
 
 LBB11_2:
 	CMP   R1, R8        // <--                                  // cmp	x8, x1

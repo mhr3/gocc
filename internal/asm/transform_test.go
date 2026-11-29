@@ -273,6 +273,9 @@ func TestTransformInstructions(t *testing.T) {
 					{Assembly: "test	eax, eax", Disassembled: "TESTL AX, AX", Binary: binaryFromHex("85c0")},
 					{Assembly: "vpaddq	ymm0, ymm1, ymm2", Disassembled: "VPADDQ Y2, Y1, Y0", Binary: binaryFromHex("c5f5d4c2")},
 					{Assembly: "shlx	rax, rcx, rdx", Disassembled: "SHLXQ DX, CX, AX", Binary: binaryFromHex("c4e2e9f7c1")},
+					{Assembly: "cmove	rax, rcx", Disassembled: "CMOVQEQ CX, AX", Binary: binaryFromHex("480f44c1")},
+					{Assembly: "movd	xmm0, eax", Disassembled: "MOVL AX, X0", Binary: binaryFromHex("660f6ec0")},
+					{Assembly: "movq	xmm0, rax", Disassembled: "MOVQ AX, X0", Binary: binaryFromHex("66480f6ec0")},
 				},
 			},
 			ExpectedLines: []Line{
@@ -280,6 +283,9 @@ func TestTransformInstructions(t *testing.T) {
 				{Disassembled: "TESTL AX, AX"},
 				{Disassembled: "VPADDQ Y2, Y1, Y0"},
 				{Disassembled: "SHLXQ DX, CX, AX"},
+				{Disassembled: "CMOVQEQ CX, AX"},
+				{Disassembled: "MOVL AX, X0"},
+				{Disassembled: "MOVQ AX, X0"},
 			},
 		},
 		{
@@ -288,8 +294,6 @@ func TestTransformInstructions(t *testing.T) {
 			Func: Function{
 				Lines: []Line{
 					{Assembly: "sete	al", Disassembled: "SETE AL", Binary: binaryFromHex("0f94c0")},
-					{Assembly: "cmove	rax, rcx", Disassembled: "CMOVE CX, AX", Binary: binaryFromHex("480f44c1")},
-					{Assembly: "movd	xmm0, eax", Disassembled: "MOVD AX, X0", Binary: binaryFromHex("660f6ec0")},
 					{Assembly: "imul	rax, rcx, 12", Disassembled: "IMULQ $0xc, CX, AX", Binary: binaryFromHex("486bc10c")},
 					{Assembly: "lea	rax, [rip + 16]", Disassembled: "LEAQ 0x10(IP), AX", Binary: binaryFromHex("488d0510000000")},
 					{Assembly: "vpand	ymm0, ymm1, ymmword ptr [rip + .LCPI0_0]", Disassembled: "VPAND LCPI0_0<>(SB), Y1, Y0", Binary: binaryFromHex("c5f5db05")},
@@ -298,12 +302,26 @@ func TestTransformInstructions(t *testing.T) {
 			},
 			ExpectedLines: []Line{
 				{Disassembled: "SETE AL", Binary: binaryIsSet},
-				{Disassembled: "CMOVE CX, AX", Binary: binaryIsSet},
-				{Disassembled: "MOVD AX, X0", Binary: binaryIsSet},
 				{Disassembled: "IMULQ $0xc, CX, AX", Binary: binaryIsSet},
 				{Disassembled: "LEAQ 0x10(IP), AX", Binary: binaryIsSet},
 				{Disassembled: "VPAND LCPI0_0<>(SB), Y1, Y0", Binary: binaryIsSet},
 				{Disassembled: "MOVDQA X1, X0", Binary: binaryIsSet},
+			},
+		},
+		{
+			// mov w0, w1 clears the upper half of x0, which MOVWU does and
+			// MOVW, a sign extension in cmd/asm, does not
+			Name: "arm64-trusts-the-32-bit-register-move",
+			Cfg:  config.ARM64(),
+			Func: Function{
+				Lines: []Line{
+					{Assembly: "mov	w0, w1", Disassembled: "MOVWU R1, R0", Binary: binaryFromHex("e003012a")},
+					{Assembly: "sxtw	x0, w1", Disassembled: "SXTW R1, R0", Binary: binaryFromHex("207c4093")},
+				},
+			},
+			ExpectedLines: []Line{
+				{Disassembled: "MOVWU R1, R0"},
+				{Disassembled: "SXTW R1, R0"},
 			},
 		},
 	}

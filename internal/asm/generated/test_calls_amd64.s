@@ -80,72 +80,72 @@ LBB0_2:
 
 TEXT ·Test_calls_tail(SB), 0, $200-40
 	NO_LOCAL_POINTERS
-	MOVQ  p_base+0(FP), DI
-	MOVQ  p_len+8(FP), SI
-	MOVQ  p_cap+16(FP), DX
-	MOVQ  mode+24(FP), CX
-	MOVQ  SP, R11
-	ADDQ  $16, SP
-	ANDQ  $-16, SP
-	MOVQ  R11, 176(SP)
-	MOVQ  R15, 160(SP)     // <--                                  // push	r15
-	MOVQ  R14, 152(SP)     // <--                                  // push	r14
-	MOVQ  R13, 144(SP)     // <--                                  // push	r13
-	MOVQ  R12, 136(SP)     // <--                                  // push	r12
-	MOVQ  BX, 128(SP)      // <--                                  // push	rbx
-	NOP                    // (skipped)                            // sub	rsp, 128
-	TESTQ SI, SI           // <--                                  // test	rsi, rsi
-	JE    LBB2_1           // <--                                  // je	.LBB2_1
-	MOVQ  CX, R14          // <--                                  // mov	r14, rcx
-	MOVQ  SI, BX           // <--                                  // mov	rbx, rsi
-	MOVQ  DI, R15          // <--                                  // mov	r15, rdi
-	CMPQ  SI, $0x10        // <--                                  // cmp	rsi, 16
-	MOVL  $0x10, R12       // <--                                  // mov	r12d, 16
-	LONG  $0xe6420f4c      // CMOVB SI, R12                        // cmovb	r12, rsi
-	XORL  R13, R13         // <--                                  // xor	r13d, r13d
+	MOVQ    p_base+0(FP), DI
+	MOVQ    p_len+8(FP), SI
+	MOVQ    p_cap+16(FP), DX
+	MOVQ    mode+24(FP), CX
+	MOVQ    SP, R11
+	ADDQ    $16, SP
+	ANDQ    $-16, SP
+	MOVQ    R11, 176(SP)
+	MOVQ    R15, 160(SP)     // <--                                  // push	r15
+	MOVQ    R14, 152(SP)     // <--                                  // push	r14
+	MOVQ    R13, 144(SP)     // <--                                  // push	r13
+	MOVQ    R12, 136(SP)     // <--                                  // push	r12
+	MOVQ    BX, 128(SP)      // <--                                  // push	rbx
+	NOP                      // (skipped)                            // sub	rsp, 128
+	TESTQ   SI, SI           // <--                                  // test	rsi, rsi
+	JE      LBB2_1           // <--                                  // je	.LBB2_1
+	MOVQ    CX, R14          // <--                                  // mov	r14, rcx
+	MOVQ    SI, BX           // <--                                  // mov	rbx, rsi
+	MOVQ    DI, R15          // <--                                  // mov	r15, rdi
+	CMPQ    SI, $0x10        // <--                                  // cmp	rsi, 16
+	MOVL    $0x10, R12       // <--                                  // mov	r12d, 16
+	CMOVQCS SI, R12          // <--                                  // cmovb	r12, rsi
+	XORL    R13, R13         // <--                                  // xor	r13d, r13d
 
 LBB2_18:
-	MOVQ  0(R15)(R13*8), DI     // <--                                  // mov	rdi, qword ptr [r15 + 8*r13]
-	CALL  triple_plus_one<>(SB) // <--                                  // call	triple_plus_one
-	MOVQ  AX, 0(SP)(R13*8)      // <--                                  // mov	qword ptr [rsp + 8*r13], rax
-	INCQ  R13                   // <--                                  // inc	r13
-	CMPQ  R12, R13              // <--                                  // cmp	r12, r13
-	JNE   LBB2_18               // <--                                  // jne	.LBB2_18
-	CMPQ  R14, $0x1             // <--                                  // cmp	r14, 1
-	JE    LBB2_20               // <--                                  // je	.LBB2_20
-	CMPQ  R14, $0x2             // <--                                  // cmp	r14, 2
-	JNE   LBB2_19               // <--                                  // jne	.LBB2_19
-	DECQ  BX                    // <--                                  // dec	rbx
-	CMPQ  BX, $0xf              // <--                                  // cmp	rbx, 15
-	MOVL  $0xf, AX              // <--                                  // mov	eax, 15
-	LONG  $0xc3420f48           // CMOVB BX, AX                         // cmovb	rax, rbx
-	LEAQ  0x1(AX), CX           // <--                                  // lea	rcx, [rax + 1]
-	TESTQ AX, AX                // <--                                  // test	rax, rax
-	JE    LBB2_5                // <--                                  // je	.LBB2_5
-	MOVL  CX, DX                // <--                                  // mov	edx, ecx
-	ANDL  $0x1e, DX             // <--                                  // and	edx, 30
-	MOVOU 0(SP), X0             // <--                                  // movdqa	xmm0, xmmword ptr [rsp]
-	CMPQ  DX, $0x2              // <--                                  // cmp	rdx, 2
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x10(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 16]
-	CMPL  DX, $0x4              // <--                                  // cmp	edx, 4
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x20(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 32]
-	CMPL  DX, $0x6              // <--                                  // cmp	edx, 6
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x30(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 48]
-	CMPL  DX, $0x8              // <--                                  // cmp	edx, 8
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x40(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 64]
-	CMPL  DX, $0xa              // <--                                  // cmp	edx, 10
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x50(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 80]
-	CMPL  DX, $0xc              // <--                                  // cmp	edx, 12
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x60(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 96]
-	CMPL  DX, $0xe              // <--                                  // cmp	edx, 14
-	JE    LBB2_14               // <--                                  // je	.LBB2_14
-	PADDQ 0x70(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 112]
+	MOVQ    0(R15)(R13*8), DI     // <--                                  // mov	rdi, qword ptr [r15 + 8*r13]
+	CALL    triple_plus_one<>(SB) // <--                                  // call	triple_plus_one
+	MOVQ    AX, 0(SP)(R13*8)      // <--                                  // mov	qword ptr [rsp + 8*r13], rax
+	INCQ    R13                   // <--                                  // inc	r13
+	CMPQ    R12, R13              // <--                                  // cmp	r12, r13
+	JNE     LBB2_18               // <--                                  // jne	.LBB2_18
+	CMPQ    R14, $0x1             // <--                                  // cmp	r14, 1
+	JE      LBB2_20               // <--                                  // je	.LBB2_20
+	CMPQ    R14, $0x2             // <--                                  // cmp	r14, 2
+	JNE     LBB2_19               // <--                                  // jne	.LBB2_19
+	DECQ    BX                    // <--                                  // dec	rbx
+	CMPQ    BX, $0xf              // <--                                  // cmp	rbx, 15
+	MOVL    $0xf, AX              // <--                                  // mov	eax, 15
+	CMOVQCS BX, AX                // <--                                  // cmovb	rax, rbx
+	LEAQ    0x1(AX), CX           // <--                                  // lea	rcx, [rax + 1]
+	TESTQ   AX, AX                // <--                                  // test	rax, rax
+	JE      LBB2_5                // <--                                  // je	.LBB2_5
+	MOVL    CX, DX                // <--                                  // mov	edx, ecx
+	ANDL    $0x1e, DX             // <--                                  // and	edx, 30
+	MOVOU   0(SP), X0             // <--                                  // movdqa	xmm0, xmmword ptr [rsp]
+	CMPQ    DX, $0x2              // <--                                  // cmp	rdx, 2
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x10(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 16]
+	CMPL    DX, $0x4              // <--                                  // cmp	edx, 4
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x20(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 32]
+	CMPL    DX, $0x6              // <--                                  // cmp	edx, 6
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x30(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 48]
+	CMPL    DX, $0x8              // <--                                  // cmp	edx, 8
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x40(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 64]
+	CMPL    DX, $0xa              // <--                                  // cmp	edx, 10
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x50(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 80]
+	CMPL    DX, $0xc              // <--                                  // cmp	edx, 12
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x60(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 96]
+	CMPL    DX, $0xe              // <--                                  // cmp	edx, 14
+	JE      LBB2_14               // <--                                  // je	.LBB2_14
+	PADDQ   0x70(SP), X0          // <--                                  // paddq	xmm0, xmmword ptr [rsp + 112]
 
 LBB2_14:
 	PSHUFD $0xee, X0, X1 // <--                                  // pshufd	xmm1, xmm0, 238
@@ -162,21 +162,21 @@ LBB2_20:
 	JMP  LBB2_21   // <--                                  // jmp	.LBB2_21
 
 LBB2_19:
-	LEAQ -0x1(BX), AX          // <--                                  // lea	rax, [rbx - 1]
-	CMPQ BX, $0x11             // <--                                  // cmp	rbx, 17
-	MOVL $0xf, CX              // <--                                  // mov	ecx, 15
-	LONG $0xc8420f48           // CMOVB AX, CX                         // cmovb	rcx, rax
-	MOVQ 0(SP)(CX*8), DI       // <--                                  // mov	rdi, qword ptr [rsp + 8*rcx]
-	NOP                        // (skipped)                            // add	rsp, 128
-	MOVQ 128(SP), BX           // <--                                  // pop	rbx
-	MOVQ 136(SP), R12          // <--                                  // pop	r12
-	MOVQ 144(SP), R13          // <--                                  // pop	r13
-	MOVQ 152(SP), R14          // <--                                  // pop	r14
-	MOVQ 160(SP), R15          // <--                                  // pop	r15
-	CALL triple_plus_one<>(SB) // <--                                  // jmp	triple_plus_one
-	MOVQ 176(SP), SP           // <--                                  // restore SP realigned in the prologue
-	MOVQ AX, ret+32(FP)        // <--
-	RET                        // <--                                  // ret
+	LEAQ    -0x1(BX), AX          // <--                                  // lea	rax, [rbx - 1]
+	CMPQ    BX, $0x11             // <--                                  // cmp	rbx, 17
+	MOVL    $0xf, CX              // <--                                  // mov	ecx, 15
+	CMOVQCS AX, CX                // <--                                  // cmovb	rcx, rax
+	MOVQ    0(SP)(CX*8), DI       // <--                                  // mov	rdi, qword ptr [rsp + 8*rcx]
+	NOP                           // (skipped)                            // add	rsp, 128
+	MOVQ    128(SP), BX           // <--                                  // pop	rbx
+	MOVQ    136(SP), R12          // <--                                  // pop	r12
+	MOVQ    144(SP), R13          // <--                                  // pop	r13
+	MOVQ    152(SP), R14          // <--                                  // pop	r14
+	MOVQ    160(SP), R15          // <--                                  // pop	r15
+	CALL    triple_plus_one<>(SB) // <--                                  // jmp	triple_plus_one
+	MOVQ    176(SP), SP           // <--                                  // restore SP realigned in the prologue
+	MOVQ    AX, ret+32(FP)        // <--
+	RET                           // <--                                  // ret
 
 LBB2_5:
 	XORL DX, DX  // <--                                  // xor	edx, edx
@@ -531,19 +531,19 @@ LBB7_4:
 	XORL  CX, CX // <--                                  // xor	ecx, ecx
 
 LBB7_6:
-	MOVQ   CX, DX            // <--                                  // mov	rdx, rcx
-	NOTQ   DX                // <--                                  // not	rdx
-	MOVQ   CX, AX            // <--                                  // mov	rax, rcx
-	ORQ    $0x1, AX          // <--                                  // or	rax, 1
-	MOVSD  LCPI7_3<>(SB), X3 // <--                                  // movsd	xmm3, qword ptr [rip + .LCPI7_3]
-	MULSD  X0, X3            // <--                                  // mulsd	xmm3, xmm0
-	MOVSD  LCPI7_4<>(SB), X1 // <--                                  // movsd	xmm1, qword ptr [rip + .LCPI7_4]
-	ADDSD  X2, X1            // <--                                  // addsd	xmm1, xmm2
-	ADDSD  X3, X1            // <--                                  // addsd	xmm1, xmm3
-	TESTB  $0x1, DI          // <--                                  // test	dil, 1
-	LONG   $0xc1440f48       // CMOVE CX, AX                         // cmove	rax, rcx
-	JE     LBB7_8            // <--                                  // je	.LBB7_8
-	MOVAPD X1, X2            // <--                                  // movapd	xmm2, xmm1
+	MOVQ    CX, DX            // <--                                  // mov	rdx, rcx
+	NOTQ    DX                // <--                                  // not	rdx
+	MOVQ    CX, AX            // <--                                  // mov	rax, rcx
+	ORQ     $0x1, AX          // <--                                  // or	rax, 1
+	MOVSD   LCPI7_3<>(SB), X3 // <--                                  // movsd	xmm3, qword ptr [rip + .LCPI7_3]
+	MULSD   X0, X3            // <--                                  // mulsd	xmm3, xmm0
+	MOVSD   LCPI7_4<>(SB), X1 // <--                                  // movsd	xmm1, qword ptr [rip + .LCPI7_4]
+	ADDSD   X2, X1            // <--                                  // addsd	xmm1, xmm2
+	ADDSD   X3, X1            // <--                                  // addsd	xmm1, xmm3
+	TESTB   $0x1, DI          // <--                                  // test	dil, 1
+	CMOVQEQ CX, AX            // <--                                  // cmove	rax, rcx
+	JE      LBB7_8            // <--                                  // je	.LBB7_8
+	MOVAPD  X1, X2            // <--                                  // movapd	xmm2, xmm1
 
 LBB7_8:
 	ADDQ   DI, DX                    // <--                                  // add	rdx, rdi
