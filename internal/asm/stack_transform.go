@@ -1183,7 +1183,12 @@ func computeStackDepths(
 						}
 					}
 					if !found {
-						nextDepth = saved.goDepth - op.Offset
+						// Guessing here would put every stack reference
+						// after this line at a wrong offset, silently.
+						return nil, 0, nil, nil, fmt.Errorf(
+							"unsupported stack pointer update %q: it leaves the stack pointer %d bytes below where the function was entered, which no push or frame setup on the way here did",
+							lines[i].Assembly, targetRaw,
+						)
 					}
 				}
 			case StackOpAlign:

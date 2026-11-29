@@ -2101,6 +2101,39 @@ func TestAmd64InconsistentStackDepthReturnsError(t *testing.T) {
 	require.ErrorContains(t, err, "inconsistent stack depth")
 }
 
+// lea rsp, [rbp - N] puts the stack pointer back to where it was after the
+// pushes that followed mov rbp, rsp. In the Go frame a push that was left
+// out takes no room, so that place is found among the depths the function
+// was at on the way. One it never was at cannot be placed, and guessing
+// would move every later stack reference.
+func TestAmd64FrameTeardownToUnknownDepthReturnsError(t *testing.T) {
+	lines := func(push Line, teardown Line) []Line {
+		return []Line{
+			{Assembly: "push\trbp", Disassembled: "PUSHQ BP", Binary: binaryFromHex("55")},
+			{Assembly: "mov\trbp, rsp", Disassembled: "MOVQ SP, BP", Binary: binaryFromHex("48 89 e5")},
+			push,
+			{Assembly: "sub\trsp, 32", Disassembled: "SUBQ $0x20, SP", Binary: binaryFromHex("48 83 ec 20")},
+			{Assembly: "mov\trax, rdi", Disassembled: "MOVQ DI, AX", Binary: binaryFromHex("48 89 f8")},
+			teardown,
+			{Assembly: "pop\trbx", Disassembled: "POPQ BX", Binary: binaryFromHex("5b")},
+			{Assembly: "pop\trbp", Disassembled: "POPQ BP", Binary: binaryFromHex("5d")},
+			{Assembly: "ret", Disassembled: "RET", Binary: binaryFromHex("c3")},
+		}
+	}
+	pushRBX := Line{Assembly: "push\trbx", Disassembled: "PUSHQ BX", Binary: binaryFromHex("53")}
+
+	// below the push of rbx, where the function was
+	_, err := checkStackUnified(config.AMD64(), Function{Name: "known", Lines: lines(pushRBX,
+		Line{Assembly: "lea\trsp, [rbp - 8]", Disassembled: "LEAQ -0x8(BP), SP", Binary: binaryFromHex("48 8d 65 f8")})})
+	require.NoError(t, err)
+
+	// 16 bytes further down, in the middle of the locals
+	_, err = checkStackUnified(config.AMD64(), Function{Name: "unknown", Lines: lines(pushRBX,
+		Line{Assembly: "lea\trsp, [rbp - 24]", Disassembled: "LEAQ -0x18(BP), SP", Binary: binaryFromHex("48 8d 65 e8")})})
+	require.ErrorContains(t, err, "unsupported stack pointer update")
+	require.ErrorContains(t, err, "[rbp - 24]")
+}
+
 func TestAmd64PopIntoCalleeSavedUsedWithoutPriorPushIsKept(t *testing.T) {
 	fn := Function{
 		Name: "amd64_pop_without_push",
