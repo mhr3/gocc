@@ -77,6 +77,50 @@ func TestFloatsFn(t *testing.T) {
 	assert.Equal(t, []float32{1, 4, 9, 16, 25, 36, 49, 64}, output)
 }
 
+// Test_fn_pressure has more live values than registers. On arm64 the
+// compiler stores some that it keeps in callee-saved registers around the
+// loops and loads them back, which gocc used to take for the saving and
+// restoring of the registers themselves, and leave out.
+func TestPressureFn(t *testing.T) {
+	pressure := func(p []int64, seed uint64) int64 {
+		n := uint64(len(p))
+		var kept [20]uint64
+		for i := range kept {
+			kept[i] = seed*uint64(2*i+3) + n*uint64(i+1) + uint64(i)
+		}
+		var total uint64
+		for round := uint64(0); round < 3; round++ {
+			var a [30]uint64
+			for i := range a {
+				a[i] = kept[i%len(kept)] + uint64(i)
+			}
+			for _, v := range p {
+				for i := range a {
+					a[i] = (a[i] ^ (uint64(v) + uint64(i))) + a[(7*i+3)%len(a)]*uint64(2*i+1)
+				}
+			}
+			var mixed uint64
+			for _, v := range a {
+				mixed ^= v
+			}
+			total += mixed
+			for i := range kept {
+				kept[i] = kept[i]*3 + total + round
+			}
+		}
+		for _, v := range kept {
+			total ^= v
+		}
+		return int64(total)
+	}
+
+	for _, p := range [][]int64{nil, {5}, {3, -7, 11, 5, 9, 2, 8}} {
+		for _, seed := range []uint64{0, 1, 1000, 1 << 63} {
+			assert.Equal(t, pressure(p, seed), generated.Test_fn_pressure(p, seed), "p=%v seed=%d", p, seed)
+		}
+	}
+}
+
 // The test_calls cases exercise compiler-emitted helpers translated with
 // --with-internal-functions: nested C-ABI calls, tail calls, a helper frame
 // above 4 KiB, constant pools and a pointer to a caller's C local.

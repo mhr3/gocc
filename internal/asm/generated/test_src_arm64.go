@@ -99,3 +99,6 @@ func Test_fn_omit_cap_mixed(a []int64, b []int32, k int) int
 
 //go:noescape
 func Test_fn_omit_cap_three(a []byte, b []byte, c []byte) int
+
+//go:noescape
+func Test_fn_pressure(p []int64, seed uint64) int64

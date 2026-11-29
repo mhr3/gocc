@@ -559,6 +559,34 @@ func TestStackFixturesForceTheirCases(t *testing.T) {
 	}
 }
 
+// Test_fn_pressure is there for the compiler to store callee-saved registers
+// in the middle of a function and load them back. Whether it does is up to
+// its register allocator, so this looks: the saves of a function translated
+// without --with-internal-functions are left out, and any store of such a
+// register that is still there holds a value of the program.
+func TestPressureFixtureSpillsCalleeSavedRegisters(t *testing.T) {
+	source, err := os.ReadFile("test_src_arm64.s")
+	require.NoError(t, err)
+	_, body, found := strings.Cut(string(source), "\nTEXT ·Test_fn_pressure(SB)")
+	require.True(t, found, "test_src_arm64.s has no Test_fn_pressure")
+	body, _, _ = strings.Cut(body, "\nTEXT ")
+
+	// a register and the slot it is stored to, then loaded from
+	spill := regexp.MustCompile(`(?m)^\s+MOVD\s+(R(?:19|2[0-8])), (\d+)\(RSP\)\s.*//\s*str\s+x`)
+	reload := regexp.MustCompile(`(?m)^\s+MOVD\s+(\d+)\(RSP\), (R(?:19|2[0-8]))\s.*//\s*ldr\s+x`)
+	stored := map[string]bool{}
+	for _, m := range spill.FindAllStringSubmatch(body, -1) {
+		stored[m[1]+" at "+m[2]] = true
+	}
+	var both []string
+	for _, m := range reload.FindAllStringSubmatch(body, -1) {
+		if slot := m[2] + " at " + m[1]; stored[slot] {
+			both = append(both, slot)
+		}
+	}
+	assert.NotEmpty(t, both, "no callee-saved register is stored in the middle of the function and loaded back from the same slot")
+}
+
 // The checks above are only worth something if they fail on broken code.
 // Each case here is the kind of code gocc must not write.
 func TestStackChecksRejectBrokenAssembly(t *testing.T) {
