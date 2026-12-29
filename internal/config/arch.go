@@ -15,7 +15,11 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 )
@@ -219,6 +223,21 @@ func FindClangObjdump() (string, error) {
 		"llvm-objdump-15", "llvm-objdump-14",
 		"llvm-objdump", "objdump",
 	})
+}
+
+// FindBlood resolves the Blood compiler to use: the one on the PATH, or the
+// one its installer puts under the home directory without adding it there.
+func FindBlood() (string, error) {
+	if path, err := exec.LookPath("blood"); err == nil {
+		return path, nil
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		path := filepath.Join(home, ".blood", "bin", "blood")
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path, nil
+		}
+	}
+	return "", errors.New("gocc: 'blood' executable not found, see https://blood-lang.org")
 }
 
 // FindGoObjdump resolves go toolchain to use.

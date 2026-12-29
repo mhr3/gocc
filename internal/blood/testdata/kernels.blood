@@ -1,0 +1,21 @@
+namespace kernels
+
+// gocc: Above(xs []int32, limit int32) bool
+pub fn above(xs: [i32], limit: i32) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] > limit { return true }
+    }
+    false
+}
+
+// gocc: At(xs []uint32, i uint64) uint32
+pub fn at(xs: [u32], i: u64) -> u32 {
+    xs[i]
+}
+
+// gocc: Fill(dst []uint16, v uint16)
+pub fn fill(mut dst: [u16], v: u16) {
+    for i in 0..dst.len() {
+        dst[i] = v
+    }
+}

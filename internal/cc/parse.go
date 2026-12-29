@@ -89,7 +89,24 @@ var go2c = map[string]asm.Param{
 	"bool":    {Type: "bool"},
 }
 
-var errNoSignature = errors.New("no gocc signature found")
+// ErrNoSignature is returned for a comment without a gocc directive.
+var ErrNoSignature = errors.New("no gocc signature found")
+
+// Signatures returns the Go signatures that the gocc directives of a comment
+// give the function called name in its source: the one the assembly is
+// declared with and the variants entered through it (see resolveVariants).
+// ErrNoSignature when the comment has no gocc directive.
+func Signatures(name, comment string) (asm.GoFunction, []asm.GoVariant, error) {
+	goFunc, err := extractGoSignature(comment)
+	if err != nil {
+		return asm.GoFunction{}, nil, err
+	}
+	variants, err := extractGoVariants(comment)
+	if err != nil {
+		return asm.GoFunction{}, nil, err
+	}
+	return resolveVariants(name, goFunc, variants)
+}
 
 // Parse parse C source file and extracts functions declarations.
 func Parse(path string) ([]asm.Function, error) {
@@ -157,7 +174,7 @@ func Parse(path string) ([]asm.Function, error) {
 		}
 
 		goFunc, err := extractGoSignature(funcComment)
-		if err == errNoSignature {
+		if err == ErrNoSignature {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -422,7 +439,7 @@ func extractGoSignature(comment string) (asm.GoFunction, error) {
 		return parseGoSignature(parts[1])
 	}
 
-	return asm.GoFunction{}, errNoSignature
+	return asm.GoFunction{}, ErrNoSignature
 }
 
 // extractGoVariants returns the signatures of the gocc-variant directives.

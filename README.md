@@ -23,6 +23,7 @@ with the decoded instruction in a comment; the list is verified against the real
 - Compiler-emitted helper functions are supported with `--with-internal-functions`
   (experimental).
 - Automatically formats go assembly using `asmfmt`.
+- Kernels can be written in [Blood](https://blood-lang.org) instead of C (experimental).
 
 ## Annotating C functions
 
@@ -105,6 +106,76 @@ The assembly is declared with the `[]byte` form and loads the pointer and the le
 capacity word of the frame is skipped. The blank `int` gives a string the size of a slice, so
 both entry points have the same frame and the string one is a single jump. Calling through it
 costs one more stored word per string and that jump.
+
+## Kernels in Blood (experimental)
+
+A source file ending in `.blood` is compiled with the [Blood](https://blood-lang.org) compiler
+instead of clang's C frontend. Blood has portable SIMD types and checks bounds and overflow;
+gocc gives the functions annotated the same way as in C to Go:
+
+```rust
+namespace kernels
+
+// gocc: Dot(a []float32, b []float32) float32
+pub fn dot(a: [f32], b: [f32]) -> f32 {
+    let n = std.num.min(a.len(), b.len())
+    let sums = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i + 8 <= n {
+        sums = sums + std.simd.f32x8.load_slice(a, i) * std.simd.f32x8.load_slice(b, i)
+        i += 8
+    }
+    let sum = sums.reduce_add()
+    while i < n {
+        sum += a[i] * b[i]
+        i += 1
+    }
+    sum
+}
+```
+
+```bash
+gocc kernels.blood -p kernels -o ./ -a avx2 -O3 --suffix _amd64
+gocc kernels.blood -p kernels -o ./ -a arm64 -O3 --suffix _arm64
+```
+
+The Go signature has the parameters of the Blood one, with these types:
+
+| Go | Blood |
+|---|---|
+| `bool`, `float32`, `float64` | `bool`, `f32`, `f64` |
+| `int8` … `int64`, `int` | `i8` … `i64`, `i64` |
+| `uint8` … `uint64`, `byte`, `uint` | `u8` … `u64`, `u8`, `u64` |
+| `[]T` | `[T]`, or `mut [T]` for a slice the function writes to |
+| `string` | `[u8]` |
+
+A function returns one of the scalars or nothing. Unlike in C a slice is one parameter, and the
+types have to match: a `[]float32` is not accepted for a `[f64]`. `gocc-variant` works as for C;
+`gocc-omit-cap` is not needed, a Blood slice has no capacity.
+
+What to know:
+
+- The Blood compiler has to be installed, on the `PATH` or where its installer puts it
+  (`~/.blood/bin`), and `-O1` or higher is required. Machine options such as `-mavx2` or `--arch avx2`
+  apply as they do for C, the CPU that Blood targets by default does not. Cross-compilation
+  needs nothing more. The web server translates Blood when its machine has the compiler.
+- A failed check of Blood, such as an index out of range or an integer overflow, stops the program
+  with an undefined instruction (`SIGTRAP` on arm64, `SIGILL` on amd64). It cannot be recovered
+  from.
+- A `mut` slice must not overlap another argument: Blood relies on it being the only way to
+  its elements, and so does the generated code.
+- A kernel computes on its arguments. It cannot use what needs the Blood runtime: allocation
+  (`Vec`, `str`, `Box`), services (`needs`), failures (`fails`). Generic functions and contracts on
+  a kernel itself (`requires`) are not supported either; the functions a kernel calls can have them.
+- The file has to stand alone, with its namespace: gocc builds it as a package of its own, which
+  sees the standard library and nothing else.
+- Floating point is that of Blood: operations are neither reordered nor fused, gocc's `-ffast-math`
+  for C is not applied.
+
+Blood is pre-alpha and gocc relies on what its compiler does not document: the LLVM IR it writes
+with `--emit ir` and how it passes arguments there. That is checked on every translation, so
+another version of Blood may be refused, with a message saying so, rather than be translated
+wrongly. This was written for Blood 0.0.25. The `example/blood` folder has kernels with tests.
 
 ## Setting up locally
 

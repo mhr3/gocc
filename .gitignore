@@ -3,3 +3,4 @@
 *.s
 !/fixtures/*
 !/example/simd/*s
+!/example/blood/*.s

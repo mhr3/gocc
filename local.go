@@ -24,15 +24,20 @@ import (
 	"strings"
 
 	"github.com/mhr3/gocc/internal/asm"
+	"github.com/mhr3/gocc/internal/blood"
 	"github.com/mhr3/gocc/internal/cc"
 	"github.com/mhr3/gocc/internal/config"
 )
 
-// Local translates a C file to Go assembly
+// Local translates a C or a Blood file to Go assembly
 type Local struct {
-	Arch       *config.Arch
-	Clang      *cc.Compiler
-	ObjDump    *cc.Disassembler
+	Arch    *config.Arch
+	Clang   *cc.Compiler
+	ObjDump *cc.Disassembler
+	// Blood is set for a source written in Blood. Its compiler makes the
+	// LLVM IR, in the file IR, that clang is given in place of the source.
+	Blood      *blood.Compiler
+	IR         string
 	Source     string
 	FuncSuffix string
 	Assembly   string
@@ -113,10 +118,23 @@ func NewLocal(arch *config.Arch, source, outputDir, suffix, functionSuffix, pack
 		packageName = packageOf(outputDir)
 	}
 
+	var (
+		bloodCompiler *blood.Compiler
+		ir            string
+	)
+	if blood.IsSource(source) {
+		if bloodCompiler, err = blood.NewCompiler(); err != nil {
+			return nil, err
+		}
+		ir = fmt.Sprintf("%s.ll", noExtSourcePath)
+	}
+
 	return &Local{
 		Arch:       arch,
 		Clang:      clang,
 		ObjDump:    objdump,
+		Blood:      bloodCompiler,
+		IR:         ir,
 		Source:     source,
 		FuncSuffix: functionSuffix,
 		Assembly:   fmt.Sprintf("%s.s", noExtSourcePath),
@@ -142,18 +160,75 @@ func (t *Local) Translate() error {
 	return t.TranslateContext(context.Background())
 }
 
-// TranslateContext translates the source file to Go assembly. The compiler
+// lowerBlood compiles a Blood source to the LLVM IR that clang is given in
+// its place, and returns the functions that IR defines.
+func (t *Local) lowerBlood(ctx context.Context, compilerOptions []string) ([]asm.Function, error) {
+	// What Blood writes is IR for an optimizer: without one its SIMD types
+	// are function calls, and what it leaves for its runtime stays.
+	level := "-O0"
+	for _, option := range compilerOptions {
+		if strings.HasPrefix(option, "-O") {
+			level = option
+		}
+	}
+	if level == "-O0" {
+		return nil, errors.New("gocc: a Blood source needs the optimizer, pass -O1 or higher")
+	}
+
+	unit, err := blood.Parse(t.Source)
+	if err != nil {
+		return nil, err
+	}
+	attributes, err := t.Clang.FunctionAttributes(ctx, compilerOptions...)
+	if err != nil {
+		return nil, err
+	}
+	// Blood compiles for the target clang is given, the host without one.
+	target := ""
+	for _, flag := range t.Arch.ClangFlags {
+		if triple, found := strings.CutPrefix(flag, "--target="); found {
+			target = triple
+		}
+	}
+	if err := t.Blood.Lower(ctx, unit, target, attributes, t.IR); err != nil {
+		return nil, err
+	}
+	return unit.Functions, nil
+}
+
+// TranslateContext translates the source file to Go assembly. The compilers
 // and the disassembler are killed when ctx ends.
 func (t *Local) TranslateContext(ctx context.Context) error {
-	functions, err := cc.Parse(t.Source)
+	compilerOptions := t.compilerOptions()
+
+	var (
+		functions []asm.Function
+		err       error
+		// what clang compiles
+		input = t.Source
+		meta  = asm.GeneratorMeta{
+			ClangVersion: t.Clang.Version(),
+			Options:      compilerOptions,
+		}
+	)
+	if t.Blood != nil {
+		functions, err = t.lowerBlood(ctx, compilerOptions)
+		input, meta.BloodVersion = t.IR, t.Blood.Version()
+	} else {
+		functions, err = cc.Parse(t.Source)
+	}
 	if err != nil {
 		return err
 	}
-	compilerOptions := t.compilerOptions()
 
 	// Compile the source file to assembly
-	if err := t.Clang.Compile(ctx, t.Source, t.Assembly, t.Object, compilerOptions...); err != nil {
+	if err := t.Clang.Compile(ctx, input, t.Assembly, t.Object, compilerOptions...); err != nil {
 		return err
+	}
+	if t.Blood != nil {
+		if err := blood.CheckObject(t.Object); err != nil {
+			return err
+		}
 	}
 
 	// Disassemble the object file and extract machine code
@@ -215,11 +290,6 @@ func (t *Local) TranslateContext(ctx context.Context) error {
 		}
 	}
 
-	meta := asm.GeneratorMeta{
-		ClangVersion: t.Clang.Version(),
-		Options:      compilerOptions,
-	}
-
 	// Generate the assembly first: it performs the final validation, and a
 	// rejected translation must not leave a stub without an implementation.
 	if err := asm.GenerateFile(t.Arch, t.GoAssembly, t.Source, functions, meta); err != nil {
@@ -250,8 +320,13 @@ func (t *Local) Output() (*CompileResult, error) {
 
 // Cleanup cleans up the temporary files
 func (t *Local) Close() error {
+	var ir error
+	if t.IR != "" {
+		ir = os.Remove(t.IR)
+	}
 	return errors.Join(
 		os.Remove(t.Assembly),
 		os.Remove(t.Object),
+		ir,
 	)
 }
