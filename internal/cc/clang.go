@@ -16,6 +16,7 @@
 package cc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -118,9 +119,15 @@ func (c *Compiler) Version() string {
 	return c.version
 }
 
-// Compile compiles the C source file to assembly and then to object. The
-// compiler is killed when ctx ends.
-func (c *Compiler) Compile(ctx context.Context, source, assembly, object string, compilerArgs ...string) error {
+// isLLVMIR reports whether a source is LLVM IR, made by the frontend of
+// another language, rather than C.
+func isLLVMIR(source string) bool {
+	return strings.HasSuffix(source, ".ll")
+}
+
+// arguments returns the options clang is run with for a C source, or for
+// LLVM IR.
+func (c *Compiler) arguments(llvmIR bool, compilerArgs []string) []string {
 	defaults := []string{
 		"-mno-red-zone",
 		"-mstackrealign",
@@ -130,16 +137,104 @@ func (c *Compiler) Compile(ctx context.Context, source, assembly, object string,
 		"-fno-exceptions",
 		"-fno-rtti",
 		"-fno-jump-tables",
-		"-ffast-math",
-		"-Wno-unused-command-line-argument",
 	}
+	if llvmIR {
+		// IR has the floating point semantics of the language it was made
+		// from; neither relax them nor fuse its operations. Its target
+		// triple is spelled by its frontend, the one clang is given wins.
+		defaults = append(defaults, "-ffp-contract=off", "-Wno-override-module")
+	} else {
+		defaults = append(defaults, "-ffast-math")
+	}
+	defaults = append(defaults, "-Wno-unused-command-line-argument")
 	// User options come last so they can intentionally override gocc's
 	// conservative defaults (for example -mno-stackrealign on ARM64).
 	args := append(defaults, c.arch.ClangFlags...)
 	args = append(args, compilerArgs...)
 	// Generated functions cannot rely on a hosted C runtime. Keep this after
 	// user options so -fhosted cannot accidentally enable libc assumptions.
-	args = append(args, "-ffreestanding")
+	return append(args, "-ffreestanding")
+}
+
+// FunctionAttributes returns the LLVM function attributes that the options
+// LLVM IR is compiled with stand for.
+//
+// Most of what the options ask for reaches the code generator as attributes
+// of each function, which clang writes when it compiles C: the instruction
+// set, the red zone, jump tables, the frame pointer, reserved registers. IR
+// that another frontend made has attributes of its own and is not touched by
+// the command line, so it has to be given these to be compiled the way C is.
+func (c *Compiler) FunctionAttributes(ctx context.Context, compilerArgs ...string) (string, error) {
+	args := append([]string{"-x", "c", "-", "-S", "-emit-llvm", "-o", "-"}, c.arguments(true, compilerArgs)...)
+	cmd := exec.CommandContext(ctx, c.clang, args...)
+	cmd.Stdin = strings.NewReader("void probe(void) {}\n")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case stderr.Len() > 0:
+		return "", errors.New(stderr.String())
+	default:
+		return "", err
+	}
+	return parseFunctionAttributes(string(output))
+}
+
+var attributeGroup = regexp.MustCompile(`(?m)^attributes #\d+ = \{ (.*) \}$`)
+
+// parseFunctionAttributes extracts, from the IR clang made of a function,
+// the attributes that come from its options.
+//
+// Those are the ones written as strings, and a few keywords. Every other
+// keyword is something the optimizer found out about that function, such as
+// that it reads no memory, and holds for no other.
+func parseFunctionAttributes(ir string) (string, error) {
+	match := attributeGroup.FindStringSubmatch(ir)
+	if match == nil {
+		return "", errors.New("gocc: clang gave its function no attributes")
+	}
+
+	var kept []string
+	for rest := match[1]; rest != ""; rest = strings.TrimLeft(rest, " ") {
+		// An attribute ends at the first space outside quotes and brackets.
+		end, depth, quoted := len(rest), 0, false
+	scan:
+		for i := range len(rest) {
+			switch char := rest[i]; {
+			case char == '"':
+				quoted = !quoted
+			case quoted:
+			case char == '(':
+				depth++
+			case char == ')':
+				depth--
+			case char == ' ' && depth == 0:
+				end = i
+				break scan
+			}
+		}
+		attribute := rest[:end]
+		rest = rest[end:]
+
+		switch {
+		case strings.HasPrefix(attribute, `"min-legal-vector-width"`):
+			// The width of the vectors of the C function, which had none.
+		case strings.HasPrefix(attribute, `"`),
+			attribute == "noredzone", attribute == "nounwind",
+			strings.HasPrefix(attribute, "vscale_range("):
+			kept = append(kept, attribute)
+		}
+	}
+	return strings.Join(kept, " "), nil
+}
+
+// Compile compiles the source file, C or LLVM IR, to assembly and then to
+// object. The compiler is killed when ctx ends.
+func (c *Compiler) Compile(ctx context.Context, source, assembly, object string, compilerArgs ...string) error {
+	args := c.arguments(isLLVMIR(source), compilerArgs)
 
 	compileOutput, err := runCommandAndLog(ctx, c.clang, append([]string{"-S", "-c", source, "-o", assembly}, args...)...)
 	// Compile to assembly first

@@ -1,0 +1,72 @@
+// Kernels written in Blood (https://blood-lang.org), translated to Go
+// assembly by gen.sh.
+namespace kernels
+
+// dot returns the dot product of two vectors, over the length of the
+// shorter one. Eight products at a time are added to eight sums.
+//
+// gocc: Dot(a []float32, b []float32) float32
+pub fn dot(a: [f32], b: [f32]) -> f32 {
+    let n = std.num.min(a.len(), b.len())
+    let sums = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i + 8 <= n {
+        sums = sums + std.simd.f32x8.load_slice(a, i) * std.simd.f32x8.load_slice(b, i)
+        i += 8
+    }
+    let sum = sums.reduce_add()
+    while i < n {
+        sum += a[i] * b[i]
+        i += 1
+    }
+    sum
+}
+
+// axpy adds k times x to y, over the length of the shorter one. The slice it
+// writes to is `mut`, and must not overlap the other.
+//
+// gocc: Axpy(y []float32, x []float32, k float32)
+pub fn axpy(mut y: [f32], x: [f32], k: f32) {
+    let n = std.num.min(x.len(), y.len())
+    let factor = std.simd.f32x8.splat(k)
+    let i: u64 = 0
+    while i + 8 <= n {
+        let sum = std.simd.f32x8.load_slice(y, i) + factor * std.simd.f32x8.load_slice(x, i)
+        sum.store_slice(mut y, i)
+        i += 8
+    }
+    while i < n {
+        y[i] = y[i] + k * x[i]
+        i += 1
+    }
+}
+
+// index_byte returns the index of the first c in s, or -1. It compares 32
+// bytes at a time. Go gets it for strings and for byte slices.
+//
+// gocc: IndexByteString(s string, c byte) int
+// gocc-variant: IndexByte(s []byte, c byte) int
+pub fn index_byte(s: [u8], c: u8) -> i64 {
+    let needle = std.simd.u8x32.splat(c)
+    let i: u64 = 0
+    while i + 32 <= s.len() {
+        let hits = (std.simd.u8x32.load(s, i) == needle).bitmask()
+        if hits != 0 {
+            return (i + hits.trailing_zeros().to_u64()).to_i64()
+        }
+        i += 32
+    }
+    while i < s.len() {
+        if s[i] == c { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+// at returns an element. Blood checks the index: one that is out of range
+// stops the program.
+//
+// gocc: At(xs []uint32, i uint64) uint32
+pub fn at(xs: [u32], i: u64) -> u32 {
+    xs[i]
+}

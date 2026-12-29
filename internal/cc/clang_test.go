@@ -69,6 +69,28 @@ func TestRemapArm64FrameRegisterRequiresReservedRegisters(t *testing.T) {
 	assert.Equal(t, "\tmov\tx25, sp\n\tadd\tx26, x25, #1\n", string(contents))
 }
 
+func TestFunctionAttributesComeFromTheOptions(t *testing.T) {
+	// clang -O3 -mno-red-zone -fno-jump-tables -march=armv8.2-a+sve on a
+	// function that does nothing, which the optimizer noticed.
+	const ir = `define dso_local void @probe() local_unnamed_addr #0 {
+  ret void
+}
+
+attributes #0 = { mustprogress nofree norecurse noredzone nosync nounwind willreturn memory(argmem: read) vscale_range(1,16) "min-legal-vector-width"="0" "no-builtins" "no-jump-tables"="true" "target-cpu"="generic" "target-features"="+neon,+sve,+v8.2a" }
+`
+	attributes, err := parseFunctionAttributes(ir)
+
+	assert.NoError(t, err)
+	// Nothing the optimizer found out about the probe may be claimed of
+	// another function, nor the width of vectors it does not have.
+	assert.Equal(t,
+		`noredzone nounwind vscale_range(1,16) "no-builtins" "no-jump-tables"="true" "target-cpu"="generic" "target-features"="+neon,+sve,+v8.2a"`,
+		attributes)
+
+	_, err = parseFunctionAttributes("define void @probe() {\n  ret void\n}\n")
+	assert.Error(t, err)
+}
+
 // find looks for a particular executable in the system
 func find(versions []string) (string, error) {
 	for _, v := range versions {
