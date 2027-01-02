@@ -23,7 +23,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc/internal/config"
 )
 
 // ParseAssembly parses the assembly file and returns a list of functions

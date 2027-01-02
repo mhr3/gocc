@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc/internal/config"
 )
 
 // amd64UnassemblableMnemonics lists Plan 9 mnemonics produced by x86asm's

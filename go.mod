@@ -1,4 +1,4 @@
-module github.com/mhr3/gocc
+module github.com/kelindar/gocc
 
 go 1.27.0
 

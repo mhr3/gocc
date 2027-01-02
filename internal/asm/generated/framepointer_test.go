@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/mhr3/gocc/internal/asm/generated"
+	"github.com/kelindar/gocc/internal/asm/generated"
 )
 
 // framePointerKept reports whether the frame pointer survives call, which has

@@ -1,6 +1,6 @@
 package generated_test
 
-import "github.com/mhr3/gocc/internal/asm/generated"
+import "github.com/kelindar/gocc/internal/asm/generated"
 
 // Go keeps the stack pointer 16-byte aligned.
 const stackPlacements = 4

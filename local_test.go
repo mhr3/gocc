@@ -3,8 +3,8 @@ package gocc
 import (
 	"testing"
 
-	"github.com/mhr3/gocc/internal/asm"
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc/internal/asm"
+	"github.com/kelindar/gocc/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mhr3/gocc/internal/asm/generated"
+	"github.com/kelindar/gocc/internal/asm/generated"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/carlmjohnson/versioninfo"
-	"github.com/mhr3/gocc/internal/cc"
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc/internal/cc"
+	"github.com/kelindar/gocc/internal/config"
 )
 
 // Server translates the C sources that Remote clients send it, with the
@@ -215,7 +215,7 @@ func translate(ctx context.Context, request *CompileRequest) (*CompileResult, er
 	anonymous := strings.NewReplacer(sources+string(filepath.Separator), "", output+string(filepath.Separator), "")
 
 	source := filepath.Join(sources, filepath.FromSlash(request.Source))
-	translator, err := NewLocal(arch, source, output, request.Suffix, request.FunctionSuffix, request.Package, request.Options...)
+	translator, err := NewLocalWithSuffix(arch, source, output, request.Suffix, request.FunctionSuffix, request.Package, request.Options...)
 	if err != nil {
 		return nil, err
 	}

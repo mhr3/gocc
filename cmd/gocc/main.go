@@ -19,8 +19,8 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/mhr3/gocc"
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc"
+	"github.com/kelindar/gocc/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -120,7 +120,7 @@ func compileLocally(target, source, outputDir, suffix, functionSuffix, packageNa
 		arch.BuildTags += fmt.Sprintf(" && %s", runtime.GOOS)
 	}
 
-	local, err := gocc.NewLocal(arch, source, outputDir, suffix, functionSuffix, packageName, options...)
+	local, err := gocc.NewLocalWithSuffix(arch, source, outputDir, suffix, functionSuffix, packageName, options...)
 	if err != nil {
 		return err
 	}

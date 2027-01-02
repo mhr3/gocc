@@ -29,7 +29,7 @@ import (
 	"unicode"
 
 	mapset "github.com/deckarep/golang-set/v2"
-	"github.com/mhr3/gocc/internal/asm"
+	"github.com/kelindar/gocc/internal/asm"
 	"modernc.org/cc/v4"
 )
 
@@ -158,8 +158,26 @@ func Parse(path string) ([]asm.Function, error) {
 
 		goFunc, err := extractGoSignature(funcComment)
 		if err == errNoSignature {
+			if funcTypeSpec.Case != cc.TypeSpecifierVoid || (funcStorageClass != nil && funcStorageClass.Case == cc.StorageClassSpecifierStatic) {
+				continue
+			}
+			ident := funcDef.Declarator.DirectDeclarator
+			fn, err := convertFunction(ident, "void", asm.GoFunction{})
+			if err != nil {
+				return nil, err
+			}
+			params := make([]string, len(fn.Params))
+			for i := range fn.Params {
+				params[i] = fn.Params[i].String()
+			}
+			fn.GoFunc, err = parseGoSignature(fn.Name + "(" + strings.Join(params, ", ") + ")")
+			if err != nil {
+				return nil, err
+			}
+			functions = append(functions, fn)
 			continue
-		} else if err != nil {
+		}
+		if err != nil {
 			return nil, err
 		}
 		variantSignatures, err := extractGoVariants(funcComment)
@@ -252,6 +270,8 @@ func extractAnnotatedSignatures(path string) (string, error) {
 	redacted.WriteString("#define int8_t char\n")
 	redacted.WriteString("#define bool _Bool\n")
 
+	// Files without explicit signatures use the original pointer/scalar API.
+	infer := !strings.Contains(string(src), goccComment)
 	var clauseCount int
 	var isAnnotated bool
 	// pending is a gocc-variant or gocc-omit-cap directive waiting for
@@ -295,7 +315,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 
 			redacted.WriteString(line)
 			redacted.WriteRune('\n')
-		case strings.Contains(line, "{") && strings.Contains(line, "}"):
+		case clauseCount > 0 && strings.Contains(line, "{") && strings.Contains(line, "}"):
 			if err := claimDirective(); err != nil {
 				return "", err
 			}
@@ -304,7 +324,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 			if err := claimDirective(); err != nil {
 				return "", err
 			}
-			if clauseCount == 0 && isAnnotated {
+			if clauseCount == 0 && (isAnnotated || infer) {
 				startLine := i
 				bracketIdx := strings.Index(line, "(")
 				for bracketIdx == -1 && startLine > 0 {
@@ -319,6 +339,10 @@ func extractAnnotatedSignatures(path string) (string, error) {
 				braceIdx := strings.Index(line, "{")
 				redacted.WriteString(line[:braceIdx+1])
 				redacted.WriteString("\n // removed for compatibility\n")
+				if strings.Contains(line[braceIdx:], "}") {
+					redacted.WriteString("}\n")
+					isAnnotated = false
+				}
 			}
 			braceIdx := strings.Index(line, "{")
 			closeBraceIdx := strings.Index(line, "}")
@@ -327,7 +351,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 			}
 		case strings.Contains(line, "}"):
 			clauseCount--
-			if clauseCount == 0 && isAnnotated {
+			if clauseCount == 0 && (isAnnotated || infer) {
 				redacted.WriteString(line[strings.Index(line, "}"):])
 				redacted.WriteRune('\n')
 
@@ -730,6 +754,12 @@ func checkFunction(function *asm.Function, omitCap []string) error {
 // convertFunctionParameters extracts function parameters from cc.ParameterList.
 func convertFunctionParameters(params *cc.ParameterList) ([]asm.Param, error) {
 	declaration := params.ParameterDeclaration
+	if declaration.Declarator == nil {
+		if params.ParameterList == nil && declaration.DeclarationSpecifiers.TypeSpecifier != nil && declaration.DeclarationSpecifiers.TypeSpecifier.Case == cc.TypeSpecifierVoid {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("gocc: expected a named parameter")
+	}
 	isPointer := declaration.Declarator.Pointer != nil
 	paramName := declaration.Declarator.DirectDeclarator.Token.SrcStr()
 	paramType := typeOf(declaration.DeclarationSpecifiers)

@@ -19,7 +19,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/mhr3/gocc/internal/config"
+	"github.com/kelindar/gocc/internal/config"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -69,4 +69,22 @@ func TestGenerateArm64FrameEndsBelowCallerFramePointer(t *testing.T) {
 	generated, err = Generate(config.AMD64(), "", functions, GeneratorMeta{})
 	assert.NoError(t, err)
 	assert.Contains(t, string(generated), "TEXT ·framed(SB), 0, $32-0")
+}
+
+func TestMixedRegisters(t *testing.T) {
+	for _, arch := range []*config.Arch{config.AMD64(), config.ARM64()} {
+		t.Run(arch.Name, func(t *testing.T) {
+			fn := Function{Name: "mixed"}
+			for _, reg := range arch.Registers {
+				fn.Params = append(fn.Params, Param{Name: "arg" + reg, Type: "uint64_t"})
+			}
+			fn.Params = append(fn.Params, Param{Name: "scale", Type: "float"})
+			out, err := Generate(arch, "", []Function{fn}, GeneratorMeta{})
+			assert.NoError(t, err)
+			assert.Contains(t, string(out), "(FP), "+arch.FloatRegisters[0])
+			fn.Params = append(fn.Params, Param{Name: "extra", Type: "uint64_t"})
+			_, err = Generate(arch, "", []Function{fn}, GeneratorMeta{})
+			assert.ErrorContains(t, err, "generic parameters")
+		})
+	}
 }

@@ -43,6 +43,9 @@ type CompileResult struct {
 	Diagnostics string `json:"diagnostics,omitempty"`
 }
 
+// WebResult is the original name for the generated files.
+type WebResult = CompileResult
+
 // File is a generated file, named without a directory.
 type File struct {
 	Name string `json:"name"`
@@ -75,6 +78,15 @@ type Remote struct {
 	// Client is used for the request; one with a timeout longer than a
 	// compilation should take when nil.
 	Client *http.Client
+}
+
+// NewRemote configures a translator for the server specified by GOCC_SERVER.
+func NewRemote(target, source, outputDir, packageName string, options ...string) (*Remote, error) {
+	server := os.Getenv("GOCC_SERVER")
+	if server == "" {
+		return nil, errors.New("gocc: set GOCC_SERVER to the compiler server address")
+	}
+	return &Remote{Server: server, Token: os.Getenv("GOCC_TOKEN"), Arch: target, Source: source, Output: outputDir, Package: packageName, Options: options}, nil
 }
 
 // localInclude matches an #include of a file named in quotes, which the

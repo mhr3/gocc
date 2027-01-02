@@ -158,7 +158,7 @@ func ARM64() *Arch {
 // Neon returns a configuration for ARM64 architecture with NEON support
 func Neon() *Arch {
 	arch := ARM64()
-	// arm64 requires NEON support, no need to specify it explicitly
+	arch.BuildTags += " && !darwin"
 	return arch
 }
 
@@ -176,26 +176,11 @@ func SVE2() *Arch {
 
 // ------------------------------------- Apple ARM64 -------------------------------------
 
-// Apple returns a configuration for ARM64 architecture. On my M1 mac, supported features are:
-// AESARM, ASIMD, ASIMDDP, ASIMDHP, ASIMDRDM, ATOMICS, CRC32, DCPOP, FCMA, FP, FPHP, GPA, JSCVT, LRCPC, PMULL, SHA1, SHA2, SHA3, SHA512
+// Apple uses the same ELF input as ARM64 for the instruction decoder.
+// Only the generated Go files are specific to Darwin.
 func Apple() *Arch {
 	arch := ARM64()
-
-	arch.SourceLabel = regexp.MustCompile(`^[Ll][a-zA-Z0-9]+(?:_\d+)?:.*$`)
-	arch.Comment = regexp.MustCompile(`^\s*;.*$`)
-	arch.CommentCh = ";"
-	arch.Label = regexp.MustCompile(`[Ll_][a-zA-Z0-9_]+`)
-	arch.DataLoad = regexp.MustCompile(`(?P<register>\bR\d+);.*?\b(?P<var>\w+)@PAGE\b`)
-	arch.JumpInstr = regexp.MustCompile(`^(?P<instr>.*?)([-]?\d*[(]PC[)]);.*?(?P<label>[Ll_][a-zA-Z0-9_]+)$`)
-
-	if runtime.GOOS != "darwin" {
-		// Cross-compiling
-		arch.ClangFlags = []string{"--target=aarch64-apple-darwin", "--sysroot=/usr/osxcross/SDK/MacOSX11.3.sdk/"}
-		return arch
-	}
-
-	arch.ClangFlags = []string{}
-
+	arch.BuildTags += " && darwin"
 	return arch
 }
 

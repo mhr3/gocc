@@ -29,6 +29,14 @@ func TestParse(t *testing.T) {
 	assert.Equal(t, 2, len(fn))
 }
 
+func TestLegacySignatures(t *testing.T) {
+	src := writeSnippet(t, "void scale(uint64_t* a, short n, unsigned short b, long c, uint8_t d) {}")
+	fn, err := Parse(src)
+	require.NoError(t, err)
+	require.Len(t, fn, 1)
+	assert.Contains(t, fn[0].String(), "func scale(a unsafe.Pointer, n int16, b uint16, c int64, d uint8)")
+}
+
 func TestParseSplit(t *testing.T) {
 	fn, err := Parse("testdata/split_fn.c")
 	assert.NoError(t, err)

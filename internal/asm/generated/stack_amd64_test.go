@@ -3,7 +3,7 @@ package generated_test
 import (
 	"golang.org/x/sys/cpu"
 
-	"github.com/mhr3/gocc/internal/asm/generated"
+	"github.com/kelindar/gocc/internal/asm/generated"
 )
 
 // Go keeps the stack pointer 8-byte aligned.
