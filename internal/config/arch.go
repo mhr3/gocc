@@ -54,8 +54,6 @@ func For(arch string) (*Arch, error) {
 		return AMD64(), nil
 	case "arm64":
 		return ARM64(), nil
-	case "apple":
-		return Apple(), nil
 	case "neon":
 		return Neon(), nil
 	case "sve":
@@ -171,31 +169,6 @@ func SVE() *Arch {
 func SVE2() *Arch {
 	arch := ARM64()
 	arch.ClangFlags = append(arch.ClangFlags, "-march=armv8.5-a+sve2")
-	return arch
-}
-
-// ------------------------------------- Apple ARM64 -------------------------------------
-
-// Apple returns a configuration for ARM64 architecture. On my M1 mac, supported features are:
-// AESARM, ASIMD, ASIMDDP, ASIMDHP, ASIMDRDM, ATOMICS, CRC32, DCPOP, FCMA, FP, FPHP, GPA, JSCVT, LRCPC, PMULL, SHA1, SHA2, SHA3, SHA512
-func Apple() *Arch {
-	arch := ARM64()
-
-	arch.SourceLabel = regexp.MustCompile(`^[Ll][a-zA-Z0-9]+(?:_\d+)?:.*$`)
-	arch.Comment = regexp.MustCompile(`^\s*;.*$`)
-	arch.CommentCh = ";"
-	arch.Label = regexp.MustCompile(`[Ll_][a-zA-Z0-9_]+`)
-	arch.DataLoad = regexp.MustCompile(`(?P<register>\bR\d+);.*?\b(?P<var>\w+)@PAGE\b`)
-	arch.JumpInstr = regexp.MustCompile(`^(?P<instr>.*?)([-]?\d*[(]PC[)]);.*?(?P<label>[Ll_][a-zA-Z0-9_]+)$`)
-
-	if runtime.GOOS != "darwin" {
-		// Cross-compiling
-		arch.ClangFlags = []string{"--target=aarch64-apple-darwin", "--sysroot=/usr/osxcross/SDK/MacOSX11.3.sdk/"}
-		return arch
-	}
-
-	arch.ClangFlags = []string{}
-
 	return arch
 }
 

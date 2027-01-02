@@ -20,38 +20,23 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestARM64(t *testing.T) {
-	cfg, err := For("arm64")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "arm64")
+func TestBuildTags(t *testing.T) {
+	for name, tags := range map[string]string{
+		"arm64": "arm64", "neon": "arm64", "sve": "arm64", "sve2": "arm64",
+		"amd64": "amd64", "avx2": "amd64", "avx512": "amd64",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := For(name)
+			if assert.NoError(t, err) {
+				assert.Equal(t, "//go:build !noasm && "+tags, cfg.BuildTags)
+			}
+		})
+	}
 }
 
-func TestAMD64(t *testing.T) {
-	cfg, err := For("amd64")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "amd64")
-}
-
-func TestApple(t *testing.T) {
-	cfg, err := For("apple")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "arm64")
-}
-
-func TestNeon(t *testing.T) {
-	cfg, err := For("neon")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "arm64")
-}
-
-func TestAvx2(t *testing.T) {
-	cfg, err := For("avx2")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "amd64")
-}
-
-func TestAvx512(t *testing.T) {
-	cfg, err := For("avx512")
-	assert.NoError(t, err)
-	assert.Contains(t, cfg.BuildTags, "amd64")
+// An architecture never stands for an operating system: --with-os-tag adds
+// that to the build tags of any of them.
+func TestNoArchitectureForDarwin(t *testing.T) {
+	_, err := For("apple")
+	assert.ErrorContains(t, err, "unsupported architecture: apple")
 }

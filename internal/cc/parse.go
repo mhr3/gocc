@@ -295,7 +295,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 
 			redacted.WriteString(line)
 			redacted.WriteRune('\n')
-		case strings.Contains(line, "{") && strings.Contains(line, "}"):
+		case clauseCount > 0 && strings.Contains(line, "{") && strings.Contains(line, "}"):
 			if err := claimDirective(); err != nil {
 				return "", err
 			}
@@ -319,6 +319,10 @@ func extractAnnotatedSignatures(path string) (string, error) {
 				braceIdx := strings.Index(line, "{")
 				redacted.WriteString(line[:braceIdx+1])
 				redacted.WriteString("\n // removed for compatibility\n")
+				if strings.Contains(line[braceIdx:], "}") {
+					redacted.WriteString("}\n")
+					isAnnotated = false
+				}
 			}
 			braceIdx := strings.Index(line, "{")
 			closeBraceIdx := strings.Index(line, "}")
@@ -730,6 +734,12 @@ func checkFunction(function *asm.Function, omitCap []string) error {
 // convertFunctionParameters extracts function parameters from cc.ParameterList.
 func convertFunctionParameters(params *cc.ParameterList) ([]asm.Param, error) {
 	declaration := params.ParameterDeclaration
+	if declaration.Declarator == nil {
+		if params.ParameterList == nil && declaration.DeclarationSpecifiers.TypeSpecifier != nil && declaration.DeclarationSpecifiers.TypeSpecifier.Case == cc.TypeSpecifierVoid {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("gocc: expected a named parameter")
+	}
 	isPointer := declaration.Declarator.Pointer != nil
 	paramName := declaration.Declarator.DirectDeclarator.Token.SrcStr()
 	paramType := typeOf(declaration.DeclarationSpecifiers)

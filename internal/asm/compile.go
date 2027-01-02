@@ -164,12 +164,13 @@ func Generate(arch *config.Arch, srcPath string, functions []Function, meta Gene
 			if !ok {
 				return nil, fmt.Errorf("unable to load parameter with size %d", pSz)
 			}
-			targetRegister := arch.Registers[genRegIdx]
+			var targetRegister string
 			if param.IsFloatingPoint() {
 				loadInstr = arch.MovFPInstr[pSz]
 				targetRegister = arch.FloatRegisters[floatRegIdx]
 				floatRegIdx++
 			} else {
+				targetRegister = arch.Registers[genRegIdx]
 				genRegIdx++
 			}
 			builder.WriteString(fmt.Sprintf("\t%s %s+%d(FP), %s\n", loadInstr, param.FrameName(), offsets[i], targetRegister))

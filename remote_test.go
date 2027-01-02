@@ -140,7 +140,7 @@ int64_t weighted(const int64_t *p, int64_t n) {
 			if tc.osTag != "" {
 				arch.BuildTags += " && " + tc.osTag
 			}
-			local, err := NewLocal(arch, source, localDir, tc.suffix, tc.fnSuffix, tc.pkg, tc.options...)
+			local, err := NewLocalWithSuffix(arch, source, localDir, tc.suffix, tc.fnSuffix, tc.pkg, tc.options...)
 			require.NoError(t, err)
 			local.WithInternalFunctions = tc.internal
 			require.NoError(t, local.Translate())
@@ -319,4 +319,16 @@ int64_t warn(int64_t a) {
 	require.Equal(t, http.StatusOK, status, message)
 	assert.Contains(t, result.Diagnostics, "warn.c:5:7: warning")
 	assert.NotContains(t, result.Diagnostics, os.TempDir())
+}
+
+func TestRemoteConfig(t *testing.T) {
+	t.Setenv("GOCC_SERVER", "")
+	_, err := NewRemote("avx2", "kernel.c", "out", "simd")
+	assert.ErrorContains(t, err, "GOCC_SERVER")
+	t.Setenv("GOCC_SERVER", "localhost:8080")
+	remote, err := NewRemote("avx2", "kernel.c", "out", "simd", "-O3")
+	require.NoError(t, err)
+	assert.Equal(t, "localhost:8080", remote.Server)
+	assert.Equal(t, "avx2", remote.Arch)
+	assert.Equal(t, []string{"-O3"}, remote.Options)
 }

@@ -446,13 +446,17 @@ func (p *Param) String() string {
 	}
 
 	switch p.Type {
-	case "int16_t":
+	case "char", "int8_t":
+		return fmt.Sprintf("%s int8", p.Name)
+	case "unsignedchar", "uint8_t":
+		return fmt.Sprintf("%s uint8", p.Name)
+	case "int16_t", "short":
 		return fmt.Sprintf("%s int16", p.Name)
 	case "int32_t":
 		return fmt.Sprintf("%s int32", p.Name)
 	case "int64_t":
 		return fmt.Sprintf("%s int64", p.Name)
-	case "uint16_t":
+	case "uint16_t", "unsignedshort":
 		return fmt.Sprintf("%s uint16", p.Name)
 	case "uint32_t":
 		return fmt.Sprintf("%s uint32", p.Name)
@@ -462,11 +466,11 @@ func (p *Param) String() string {
 		return fmt.Sprintf("%s float32", p.Name)
 	case "double":
 		return fmt.Sprintf("%s float64", p.Name)
-	case "unsignedlonglong":
+	case "unsignedlonglong", "unsignedlong":
 		return fmt.Sprintf("%s uint64", p.Name)
 	case "unsignedint":
 		return fmt.Sprintf("%s uint32", p.Name)
-	case "longlong":
+	case "longlong", "long":
 		return fmt.Sprintf("%s int64", p.Name)
 	case "int":
 		return fmt.Sprintf("%s int32", p.Name)

@@ -95,7 +95,12 @@ func validateInternalFunctionOptIn(functions []asm.Function, enabled bool) error
 }
 
 // NewLocal creates a new translator that uses locally installed toolchain
-func NewLocal(arch *config.Arch, source, outputDir, suffix, functionSuffix, packageName string, options ...string) (*Local, error) {
+func NewLocal(arch *config.Arch, source, outputDir, packageName string, options ...string) (*Local, error) {
+	return NewLocalWithSuffix(arch, source, outputDir, "", "", packageName, options...)
+}
+
+// NewLocalWithSuffix adds independent suffixes to file and function names.
+func NewLocalWithSuffix(arch *config.Arch, source, outputDir, suffix, functionSuffix, packageName string, options ...string) (*Local, error) {
 	sourceExt := filepath.Ext(source)
 	noExtSourcePath := source[:len(source)-len(sourceExt)]
 	noExtSourceBase := filepath.Base(noExtSourcePath)

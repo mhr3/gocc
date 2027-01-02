@@ -29,6 +29,47 @@ func TestParse(t *testing.T) {
 	assert.Equal(t, 2, len(fn))
 }
 
+// A file without annotations is rejected: no signature is made up for it.
+func TestParseRequiresAnnotations(t *testing.T) {
+	for name, source := range map[string]string{
+		"one line":      "void scale(uint64_t* a, uint64_t n) {}\n",
+		"several lines": "void scale(uint64_t* a, uint64_t n) {\n    a[0] = n;\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			fn, err := Parse(writeSnippet(t, source))
+			assert.ErrorContains(t, err, "no function annotations found")
+			assert.Nil(t, fn)
+		})
+	}
+}
+
+// A function on one line must keep its annotation to itself: left unclaimed,
+// it would name the next function after this one.
+func TestParseOneLineFunction(t *testing.T) {
+	fn, err := Parse(writeSnippet(t, `
+// gocc: Inc(a int64) int64
+int64_t inc(int64_t a) { return a + 1; }
+
+// gocc: Dec(a int64) int64
+int64_t dec(int64_t a) {
+    return a - 1;
+}
+`))
+	require.NoError(t, err)
+	require.Len(t, fn, 2)
+	assert.Equal(t, "inc", fn[0].Name)
+	assert.Equal(t, "Inc", fn[0].GoFunc.Name)
+	assert.Equal(t, "dec", fn[1].Name)
+	assert.Equal(t, "Dec", fn[1].GoFunc.Name)
+}
+
+func TestParseVoidParameterList(t *testing.T) {
+	fn, err := Parse(writeSnippet(t, "// gocc: Answer() int64\nint64_t answer(void) {\n    return 42;\n}\n"))
+	require.NoError(t, err)
+	require.Len(t, fn, 1)
+	assert.Empty(t, fn[0].Params)
+}
+
 func TestParseSplit(t *testing.T) {
 	fn, err := Parse("testdata/split_fn.c")
 	assert.NoError(t, err)
