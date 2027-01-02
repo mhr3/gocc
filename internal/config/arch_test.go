@@ -22,7 +22,7 @@ import (
 
 func TestBuildTags(t *testing.T) {
 	for name, tags := range map[string]string{
-		"arm64": "arm64", "neon": "arm64 && !darwin", "apple": "arm64 && darwin",
+		"arm64": "arm64", "neon": "arm64", "sve": "arm64", "sve2": "arm64",
 		"amd64": "amd64", "avx2": "amd64", "avx512": "amd64",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -32,4 +32,11 @@ func TestBuildTags(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An architecture never stands for an operating system: --with-os-tag adds
+// that to the build tags of any of them.
+func TestNoArchitectureForDarwin(t *testing.T) {
+	_, err := For("apple")
+	assert.ErrorContains(t, err, "unsupported architecture: apple")
 }

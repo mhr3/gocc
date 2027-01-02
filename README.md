@@ -101,7 +101,7 @@ Use `-a` to choose a target. The default is `amd64`.
 | Go architecture | Targets |
 | --- | --- |
 | amd64 | `amd64`, `avx2`, `avx512` |
-| arm64 | `arm64`, `sve`, `sve2`, `neon` (outside Darwin), `apple` (Darwin only) |
+| arm64 | `arm64`, `neon`, `sve`, `sve2` |
 
 To ship the same function on amd64 and arm64, give each pair of files
 a different suffix. Run these two commands in place of the one above.

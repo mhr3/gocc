@@ -54,8 +54,6 @@ func For(arch string) (*Arch, error) {
 		return AMD64(), nil
 	case "arm64":
 		return ARM64(), nil
-	case "apple":
-		return Apple(), nil
 	case "neon":
 		return Neon(), nil
 	case "sve":
@@ -158,7 +156,7 @@ func ARM64() *Arch {
 // Neon returns a configuration for ARM64 architecture with NEON support
 func Neon() *Arch {
 	arch := ARM64()
-	arch.BuildTags += " && !darwin"
+	// arm64 requires NEON support, no need to specify it explicitly
 	return arch
 }
 
@@ -171,16 +169,6 @@ func SVE() *Arch {
 func SVE2() *Arch {
 	arch := ARM64()
 	arch.ClangFlags = append(arch.ClangFlags, "-march=armv8.5-a+sve2")
-	return arch
-}
-
-// ------------------------------------- Apple ARM64 -------------------------------------
-
-// Apple uses the same ELF input as ARM64 for the instruction decoder.
-// Only the generated Go files are specific to Darwin.
-func Apple() *Arch {
-	arch := ARM64()
-	arch.BuildTags += " && darwin"
 	return arch
 }
 
