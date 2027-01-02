@@ -158,26 +158,8 @@ func Parse(path string) ([]asm.Function, error) {
 
 		goFunc, err := extractGoSignature(funcComment)
 		if err == errNoSignature {
-			if funcTypeSpec.Case != cc.TypeSpecifierVoid || (funcStorageClass != nil && funcStorageClass.Case == cc.StorageClassSpecifierStatic) {
-				continue
-			}
-			ident := funcDef.Declarator.DirectDeclarator
-			fn, err := convertFunction(ident, "void", asm.GoFunction{})
-			if err != nil {
-				return nil, err
-			}
-			params := make([]string, len(fn.Params))
-			for i := range fn.Params {
-				params[i] = fn.Params[i].String()
-			}
-			fn.GoFunc, err = parseGoSignature(fn.Name + "(" + strings.Join(params, ", ") + ")")
-			if err != nil {
-				return nil, err
-			}
-			functions = append(functions, fn)
 			continue
-		}
-		if err != nil {
+		} else if err != nil {
 			return nil, err
 		}
 		variantSignatures, err := extractGoVariants(funcComment)
@@ -270,8 +252,6 @@ func extractAnnotatedSignatures(path string) (string, error) {
 	redacted.WriteString("#define int8_t char\n")
 	redacted.WriteString("#define bool _Bool\n")
 
-	// Files without explicit signatures use the original pointer/scalar API.
-	infer := !strings.Contains(string(src), goccComment)
 	var clauseCount int
 	var isAnnotated bool
 	// pending is a gocc-variant or gocc-omit-cap directive waiting for
@@ -324,7 +304,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 			if err := claimDirective(); err != nil {
 				return "", err
 			}
-			if clauseCount == 0 && (isAnnotated || infer) {
+			if clauseCount == 0 && isAnnotated {
 				startLine := i
 				bracketIdx := strings.Index(line, "(")
 				for bracketIdx == -1 && startLine > 0 {
@@ -351,7 +331,7 @@ func extractAnnotatedSignatures(path string) (string, error) {
 			}
 		case strings.Contains(line, "}"):
 			clauseCount--
-			if clauseCount == 0 && (isAnnotated || infer) {
+			if clauseCount == 0 && isAnnotated {
 				redacted.WriteString(line[strings.Index(line, "}"):])
 				redacted.WriteRune('\n')
 

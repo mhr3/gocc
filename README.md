@@ -61,9 +61,8 @@ The loop never needs the capacity.
 ## Function signatures
 
 gocc checks each Go signature against the C function below it.
-If a file contains any `gocc:` annotations, gocc generates Go declarations
-only for those functions. If you leave them out entirely, gocc infers
-declarations for non-static C functions that return `void`.
+It generates Go declarations only for the functions that have a `gocc:`
+annotation, and rejects a file that has none.
 
 | Go parameter | What the C function takes |
 | --- | --- |
