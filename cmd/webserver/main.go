@@ -15,7 +15,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/kelindar/gocc"
+	"github.com/mhr3/gocc"
 )
 
 // loopback reports whether an address to listen on is only reachable from

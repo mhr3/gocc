@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/kelindar/gocc/internal/asm/generated"
+	"github.com/mhr3/gocc/internal/asm/generated"
 )
 
 // The functions of testdata/test_stack.c each force one use of the stack: a

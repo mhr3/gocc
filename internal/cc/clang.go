@@ -25,7 +25,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/kelindar/gocc/internal/config"
+	"github.com/mhr3/gocc/internal/config"
 )
 
 // Compiler represents a C/C++ compiler.

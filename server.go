@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"github.com/carlmjohnson/versioninfo"
-	"github.com/kelindar/gocc/internal/cc"
-	"github.com/kelindar/gocc/internal/config"
+	"github.com/mhr3/gocc/internal/cc"
+	"github.com/mhr3/gocc/internal/config"
 )
 
 // Server translates the C sources that Remote clients send it, with the

@@ -1,7 +1,7 @@
 <p align="center">
-<img width="250" height="110" src=".github/logo.png" border="0" alt="kelindar/gocc">
+<img width="250" height="110" src=".github/logo.png" border="0" alt="mhr3/gocc">
 <br>
-<img src="https://img.shields.io/github/go-mod/go-version/kelindar/gocc" alt="Go Version">
+<img src="https://img.shields.io/github/go-mod/go-version/mhr3/gocc" alt="Go Version">
 <a href="https://opensource.org/license/apache-2-0/"><img src="https://img.shields.io/badge/License-Apache-blue.svg" alt="License"></a>
 </p>
 
@@ -21,7 +21,7 @@ On Ubuntu, run `sudo apt install build-essential clang llvm`. On macOS,
 install the Xcode command line tools with `xcode-select --install`.
 
 ```sh
-go install github.com/kelindar/gocc/cmd/gocc@latest
+go install github.com/mhr3/gocc/cmd/gocc@latest
 ```
 
 Suppose you want to sum the bytes in a Go slice. Save this as
@@ -163,7 +163,7 @@ gocc compiles locally by default. If you keep LLVM on a separate build
 machine, run the server there.
 
 ```sh
-go run github.com/kelindar/gocc/cmd/webserver@latest
+go run github.com/mhr3/gocc/cmd/webserver@latest
 ```
 
 The server listens on `localhost:8080`. From your development machine,

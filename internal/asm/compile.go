@@ -23,8 +23,8 @@ import (
 	"strings"
 
 	"github.com/carlmjohnson/versioninfo"
-	"github.com/kelindar/gocc/internal/config"
 	"github.com/klauspost/asmfmt"
+	"github.com/mhr3/gocc/internal/config"
 )
 
 type GeneratorMeta struct {
